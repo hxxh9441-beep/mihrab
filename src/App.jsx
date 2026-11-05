@@ -69,9 +69,22 @@ const getFormattedHijri = (dateObj = new Date()) => {
   }
 };
 
-const getTodayISO = () => {
-  const d = new Date();
-  return d.toISOString().split('T')[0];
+// تاريخ اليوم بالتوقيت المحلّيّ للجهاز (YYYY-MM-DD). لا toISOString() — تلك تُرجع تاريخ
+// UTC، فكان «مقطع اليوم» يتبدّل الساعة ٣ فجراً بتوقيت السعودية بدل منتصف الليل.
+const toLocalISODate = (d) => {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+};
+const getTodayISO = () => toLocalISODate(new Date());
+
+/** عدد الأيام التقويميّة بين لحظةٍ سابقةٍ واليوم (بالتوقيت المحلّيّ، لا فارق ٢٤ ساعة). */
+const calendarDaysAgo = (ts) => {
+  const then = new Date(ts);
+  const now = new Date();
+  const startOf = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  return Math.round((startOf(now) - startOf(then)) / 86400000);
 };
 
 // استرجاع آيات السورة — المصحف كامل محلياً (QURAN_DB_FULL)، فلن يظهر نص بديل
@@ -1177,7 +1190,7 @@ export default function App() {
 
   const formatLastRecited = (ts) => {
     if (!ts || ts === 0) return "لم يُقرأ بعد (جديد)";
-    const diffDays = Math.floor((Date.now() - ts) / 86400000);
+    const diffDays = calendarDaysAgo(ts);
     if (diffDays === 0) return "قُرئ اليوم";
     if (diffDays === 1) return "قُرئ أمس";
     if (diffDays === 2) return "منذ يومين";
@@ -1208,21 +1221,9 @@ export default function App() {
       style={themeVars}
       className="min-h-screen w-full select-none transition-colors duration-200 bg-[var(--bg-main)] text-[var(--text-quran)] font-sans"
     >
-      {/* تضمين الخطوط القياسية: خط مجمع الملك فهد للرسم العثماني (KFGQPC Uthmanic Script HAFS) + خط الواجهة العربية */}
+      {/* أنماطٌ عامّة — الخطوط نفسها في src/index.css */}
       <style>{`
-        /* خط الواجهة العام: Noto Naskh Arabic (كل نصوص التطبيق خارج آيات القرآن) */
-        @import url('https://fonts.googleapis.com/css2?family=Noto+Naskh+Arabic:wght@400;500;600;700&family=Amiri+Quran&display=swap');
-
-        /* الخط العثماني (KFGQPC Uthmanic Script HAFS) — يُستعمل فقط داخل .quran-fixed-text
-           لعرض نصّ الآيات نفسه، ولا يظهر أبداً بأي نصّ واجهةٍ آخر. رابطٌ صحيحٌ ومُتحقَّقٌ
-           من مستودع mustafa0x/qpc-fonts (راجع README الرسمي للمستودع). */
-        @font-face {
-          font-family: 'KFGQPC Uthmanic Script HAFS';
-          src: url('https://raw.githubusercontent.com/mustafa0x/qpc-fonts/f93bf5f3/various-woff2/UthmanicHafs1%20Ver09.woff2') format('woff2');
-          font-weight: normal;
-          font-style: normal;
-          font-display: swap;
-        }
+        /* الخطوط نفسها مُعرَّفةٌ محلّيًّا في src/index.css (لا تحميل من الإنترنت). */
 
         body {
           font-family: 'Noto Naskh Arabic', 'Tajawal', system-ui, -apple-system, sans-serif;

@@ -1,20 +1,30 @@
 // عامل الخدمة (Service Worker) لمحراب — ثلاثة أهداف:
-//  ١) التطبيق يفتح بلا إنترنت: ملفّات الواجهة (JS/CSS) والخطوط وبيانات المصحف تُحفظ محلّيًّا.
+//  ١) التطبيق يفتح بلا إنترنت: ملفّات الواجهة (JS/CSS) والخطوط والأيقونات وبيانات المصحف تُحفظ محلّيًّا.
 //  ٢) التحديثات تصل: index.html يُجلب من الشبكة أوّلاً (والمخزَّن احتياطٌ فقط عند انقطاعها)،
 //     فأيّ نشرٍ جديدٍ يظهر من أوّل فتحٍ متّصل — لا يعلق المستخدم على نسخةٍ قديمةٍ للأبد.
 //  ٣) لا يُخزَّن ردٌّ فاشلٌ أبداً (404/500/انقطاع) — وإلّا بقيت آيةٌ أو صفحةٌ معطوبةً دائماً.
 
-const SHELL_CACHE = 'mihrab-shell-v2';   // index.html + ملفّات /assets/ + manifest + بيانات المصحف
+const SHELL_CACHE = 'mihrab-shell-v3';   // index.html + /assets/ + manifest + الخطوط + الأيقونات + بيانات المصحف
 const PAGES_CACHE = 'mihrab-pages-v1';   // صفحات SVG — تُخزَّن عند أوّل عرضٍ لكلّ صفحة
-const FONTS_CACHE = 'mihrab-fonts-v1';   // Google Fonts + الخطّ العثمانيّ
 const AUDIO_CACHE = 'mihrab-audio-v2';   // v1 القديم قد يحوي ردوداً فاشلةً مخزّنة — يُحذف بالتفعيل
-const KNOWN_CACHES = [SHELL_CACHE, PAGES_CACHE, FONTS_CACHE, AUDIO_CACHE];
+const KNOWN_CACHES = [SHELL_CACHE, PAGES_CACHE, AUDIO_CACHE];
 
 const INDEX_URL = '/index.html';
-const CORE_ASSETS = ['/manifest.json', '/data/mushaf-pages.json'];
+const CORE_ASSETS = [
+  '/manifest.json',
+  '/data/mushaf-pages.json',
+  '/fonts/noto-naskh-arabic-arabic.woff2',
+  '/fonts/noto-naskh-arabic-latin.woff2',
+  '/fonts/amiri-quran-arabic.woff2',
+  '/fonts/amiri-quran-latin.woff2',
+  '/fonts/kfgqpc-uthmanic-hafs.woff2',
+  '/icons/icon-192.png',
+  '/icons/icon-512.png',
+  '/icons/icon-maskable-512.png',
+  '/icons/apple-touch-icon.png',
+  '/icons/favicon-64.png',
+];
 const NAV_TIMEOUT_MS = 4000;
-
-const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com', 'raw.githubusercontent.com'];
 
 /** يستخرج ملفّات /assets/ المُشار إليها في index.html (أسماؤها تتغيّر مع كلّ بناء). */
 function assetUrlsFromHtml(html) {
@@ -121,12 +131,8 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
-  // الخطوط والصوت: نجلبها بوضع CORS صراحةً (الخادمان يدعمانه) حتى نرى حالة الردّ
-  // الحقيقيّة — الردّ «المعتم» (opaque) لا تُعرف حالته فقد يكون خطأً يُخزَّن للأبد.
-  if (FONT_HOSTS.includes(url.hostname)) {
-    e.respondWith(cacheFirst(request, FONTS_CACHE, { mode: 'cors', credentials: 'omit' }));
-    return;
-  }
+  // الصوت: نجلبه بوضع CORS صراحةً (everyayah يدعمه) حتى نرى حالة الردّ الحقيقيّة —
+  // الردّ «المعتم» (opaque) لا تُعرف حالته فقد يكون خطأً يُخزَّن للأبد.
   if (url.hostname.endsWith('everyayah.com')) {
     e.respondWith(cacheFirst(request, AUDIO_CACHE, { mode: 'cors', credentials: 'omit' }));
   }
