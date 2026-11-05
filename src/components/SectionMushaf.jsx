@@ -10,7 +10,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import AYAH_PAGE_INDEX from '../data/ayah-page-index.json';
 import { toArabicDigits } from '../data/mushafData';
-import { cachedPageSvg, fetchPageSvg, cropSvgViewBox, applySectionDim } from '../data/mushafSvg';
+import { cachedPageSvg, fetchPageSvg, cropSvgViewBox, applySectionDim, ayahSelector } from '../data/mushafSvg';
 
 /** صفحات السورة من أوّل آية المقطع إلى آخرها (قد يمتدّ المقطع على صفحتين). */
 function pagesForRange(surah, startAyah, endAyah) {
@@ -80,7 +80,7 @@ function SvgPage({ pageNum, focus, onAyahTap, playingAyah }) {
     // فيضٌ/تمييز الآية الجاري تشغيلها
     el.querySelectorAll('.mushaf-playing').forEach((n) => n.classList.remove('mushaf-playing'));
     if (playingAyah != null) {
-      el.querySelectorAll(`[data-surah="${focus.surah}"][data-aya="${playingAyah}"]`).forEach((n) =>
+      el.querySelectorAll(ayahSelector(focus.surah, playingAyah)).forEach((n) =>
         n.classList.add('mushaf-playing'),
       );
     }

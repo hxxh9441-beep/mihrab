@@ -17,7 +17,7 @@ import {
   surahsStartingInside,
   toArabicDigits,
 } from '../data/mushafData';
-import { cachedPageSvg, fetchPageSvg, cropSvgViewBox } from '../data/mushafSvg';
+import { cachedPageSvg, fetchPageSvg, cropSvgViewBox, ayahSelector } from '../data/mushafSvg';
 import { AYAH_RECITERS, DEFAULT_RECITER_ID, resolveAyahReciterId } from '../data/reciters';
 import NowPlayingBar from './NowPlayingBar';
 export {
@@ -482,7 +482,7 @@ function MushafSvgPage({ pageNum, onFailed, nowPlayingKey, onPlay, onAyahsDiscov
   const highlightAyah = useCallback((surah, ayah) => {
     clearHighlight();
     hostRef.current
-      ?.querySelectorAll(`[data-surah="${surah}"][data-aya="${ayah}"]`)
+      ?.querySelectorAll(ayahSelector(surah, ayah))
       .forEach((el) => el.classList.add('mushaf-ayah-active'));
   }, [clearHighlight]);
 
@@ -563,7 +563,7 @@ function MushafSvgPage({ pageNum, onFailed, nowPlayingKey, onPlay, onAyahsDiscov
     svgEl.querySelectorAll('.mushaf-now-playing').forEach((el) => el.classList.remove('mushaf-now-playing'));
     if (nowPlayingKey) {
       const [s, a] = nowPlayingKey.split(':');
-      svgEl.querySelectorAll(`[data-surah="${s}"][data-aya="${a}"]`).forEach((el) =>
+      svgEl.querySelectorAll(ayahSelector(s, a)).forEach((el) =>
         el.classList.add('mushaf-now-playing'),
       );
     }
@@ -610,7 +610,7 @@ function MushafSvgPage({ pageNum, onFailed, nowPlayingKey, onPlay, onAyahsDiscov
               onClick={handlePlayClick}
               className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[var(--accent)] transition hover:bg-[var(--bg-main)]"
             >
-              {nowPlayingKey === `${ayahMenu.surah}:${ayahMenu.ayah}` ? '⏸ إيقاف التلاوة' : '▶ تشغيل التلاوة'}
+              {nowPlayingKey === `${Number(ayahMenu.surah)}:${Number(ayahMenu.ayah)}` ? '⏸ إيقاف التلاوة' : '▶ تشغيل التلاوة'}
             </button>
             <button
               type="button"
@@ -687,7 +687,8 @@ export default function MushafPage({ onClose }) {
   }, []);
 
   const playAyahAt = useCallback((surah, ayah) => {
-    const key = `${surah}:${ayah}`;
+    // السورة/الآية قد تأتي نصّاً مبطَّناً من سمات SVG ("093") — نوحّدها رقماً قبل المقارنة.
+    const key = `${Number(surah)}:${Number(ayah)}`;
     const current = nowPlaying ? `${nowPlaying.surah}:${nowPlaying.ayah}` : null;
     if (current === key && !isPaused) {
       // نفس الآية تُشغَّل حاليّاً ⇒ اعتبرها تبديل إيقافٍ مؤقّت

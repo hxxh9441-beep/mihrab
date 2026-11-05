@@ -34,18 +34,17 @@ import {
 } from 'lucide-react';
 
 import SURAHS_META_FULL from './data/surahs-meta.json';
-import QURAN_DB_FULL from './data/quran-full.json';
+import AYAH_WORD_COUNTS from './data/ayah-word-counts.json';
 import MushafPage from './components/MushafPage';
 import SectionMushaf from './components/SectionMushaf';
 import NowPlayingBar from './components/NowPlayingBar';
 
 // ==========================================
-// 1. البيانات القرآنية الكاملة (المصحف كامل بالرسم العثماني، ١١٤ سورة، محليّاً بلا اعتماد على الإنترنت)
-// المصدر: نسخة "quran-uthmani" الرسمية — مضمَّنة بالكامل في المشروع (src/data/)
-// حتى لا يظهر أي نصٍّ بديلٍ (placeholder) مكان آيةٍ حقيقيةٍ أثناء الصلاة.
+// 1. البيانات القرآنية: أسماء السور وعدد آياتها، وعدد كلمات كلّ آيةٍ لتقدير وقت التلاوة.
+// نصّ الآيات نفسه يُعرض من صفحات المصحف (SVG) وملفّ public/data/mushaf-pages.json —
+// لا نسخة ثانية منه داخل حزمة JS (كانت ١٫٤ ميغا تُحمَّل مع كل فتحٍ للتطبيق).
 // ==========================================
 const SURAHS_META = SURAHS_META_FULL;
-const QURAN_DB = QURAN_DB_FULL;
 
 // القراء المعتمدون — مصدرٌ مشتركٌ في src/data/reciters.js (يستعمله أيضاً المصحف الكامل).
 import { RECITERS, DEFAULT_RECITER_ID, resolveReciterId } from './data/reciters';
@@ -85,18 +84,6 @@ const calendarDaysAgo = (ts) => {
   const now = new Date();
   const startOf = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   return Math.round((startOf(now) - startOf(then)) / 86400000);
-};
-
-// استرجاع آيات السورة — المصحف كامل محلياً (QURAN_DB_FULL)، فلن يظهر نص بديل
-// إلا في حالة تلفٍ حقيقيٍّ بالبيانات (شبكة أمانٍ، لا مساراً متوقَّع الحدوث).
-const getAyahsForRaka = (surahNum, startAyah, endAyah) => {
-  const surahData = QURAN_DB[surahNum] || {};
-  const list = [];
-  for (let a = startAyah; a <= endAyah; a++) {
-    const text = surahData[a] || `﴿ تعذّر تحميل نص الآية ${toArabicDigits(a)} من سورة ${getSurahName(surahNum)} — تحقّق من سلامة ملفّ بيانات المصحف ﴾`;
-    list.push({ number: a, text });
-  }
-  return list;
 };
 
 const getSurahName = (surahNum) => {
@@ -139,10 +126,12 @@ const validateSection = (sec) => {
   return validateRaka(sec.raka1, "الركعة الأولى") || validateRaka(sec.raka2, "الركعة الثانية");
 };
 
-// حساب الوقت التقريبي للتلاوة بناءً على عدد الكلمات (متوسط الترتيل ~ 65 كلمة/دقيقة)
+// حساب الوقت التقريبي للتلاوة بناءً على عدد الكلمات (متوسط الترتيل ~ 60 كلمة/دقيقة).
+// AYAH_WORD_COUNTS[سورة-١][آية-١] = عدد كلمات الآية (مولَّدٌ من نصّ المصحف العثمانيّ).
 const calculateEstMinutes = (surahNum, startAyah, endAyah) => {
-  const ayahs = getAyahsForRaka(surahNum, startAyah, endAyah);
-  const words = ayahs.reduce((acc, a) => acc + a.text.split(/\s+/).length, 0);
+  const counts = AYAH_WORD_COUNTS[Number(surahNum) - 1] || [];
+  let words = 0;
+  for (let a = startAyah; a <= endAyah; a++) words += counts[a - 1] || 0;
   const mins = Math.max(0.5, Math.round((words / 60) * 2) / 2);
   return mins;
 };
@@ -635,7 +624,6 @@ export default function App() {
     persistAll(newSections, newHistory);
   }, []);
 
-  // المصحف كامل مضمَّنٌ محلياً (QURAN_DB_FULL) — لا حاجة لجلب أي آيةٍ من الإنترنت.
   const activeSection = useMemo(
     () => sections.find((s) => s.id === activeSectionId) || null,
     [sections, activeSectionId]

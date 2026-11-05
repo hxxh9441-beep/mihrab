@@ -7,6 +7,14 @@
 /** ترقيمٌ ثلاثيٌّ: ١ ⇐ "001". */
 export const pad3 = (n) => String(n).padStart(3, '0');
 
+/**
+ * محدِّد CSS لكلمات آيةٍ في صفحة SVG. الملفّات تخزّن السورة والآية بثلاث خاناتٍ
+ * (data-surah="093" data-aya="005")، فالمطابقة النصّيّة بالرقم المجرّد ("93") لا تجد شيئاً.
+ * يقبل رقماً أو نصّاً ("93" أو "093" أو 93).
+ */
+export const ayahSelector = (surah, ayah) =>
+  `[data-surah="${pad3(Number(surah))}"][data-aya="${pad3(Number(ayah))}"]`;
+
 /** مخزنٌ بالذاكرة لنصّ SVG كل صفحةٍ — يمنع إعادة الجلب عند التنقّل ذهابًا وعودة. */
 const svgCache = new Map();
 
