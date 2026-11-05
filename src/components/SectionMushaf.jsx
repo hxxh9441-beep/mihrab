@@ -1,0 +1,291 @@
+// src/components/SectionMushaf.jsx
+// عرض مقطع الركعة على صفحة المصحف الحقيقيّة (SVG) مع تعتيم ما خارج المقطع.
+// لماذا SVG لا النصّ المتدفّق؟ النصّ المتدفّق يعيد توزيع الكلمات على أسطرٍ من عندنا،
+// فيقع تكرار البسملة وتفكّك الأسطر وانزياح رقم الآية؛ ملفّ الصفحة يحمل فواصل المطبعة
+// نفسها ورسمها العثمانيّ كما هو، فلا شيء يُعاد تركيبه.
+//
+// مقطعٌ قد يمتدّ على صفحتين مطبوعتين (مثل الشرح ١-٨: نهايتها ٥٩٦ وبدايتها ٥٩٧) — تُعرض
+// الصفحتان كـ"دفّةٍ" Carousel أفقيّةٍ قابلةٍ للسحب، بمؤشّر نقاطٍ Apple-style، وتنتقل
+// تلقائيّاً للصفحة التالية لمّا تبلغ التلاوة أوّل آيةٍ منها (Auto-flip أثناء الاستماع).
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import AYAH_PAGE_INDEX from '../data/ayah-page-index.json';
+import { toArabicDigits } from '../data/mushafData';
+import { cachedPageSvg, fetchPageSvg, cropSvgViewBox, applySectionDim } from '../data/mushafSvg';
+
+/** صفحات السورة من أوّل آية المقطع إلى آخرها (قد يمتدّ المقطع على صفحتين). */
+function pagesForRange(surah, startAyah, endAyah) {
+  const arr = AYAH_PAGE_INDEX[String(surah)];
+  if (!arr) return [];
+  const from = arr[Math.max(0, startAyah - 1)];
+  const to = arr[Math.min(arr.length - 1, endAyah - 1)] ?? from;
+  if (!from) return [];
+  const a = Math.min(from, to ?? from);
+  const b = Math.max(from, to ?? from);
+  const out = [];
+  for (let p = a; p <= b; p++) out.push(p);
+  return out;
+}
+
+/** أيّ صفحةٍ (من قائمة pages) تحمل آيةً معيّنةً — للتنقّل الآليّ مع الصوت. */
+function pageIndexForAyah(surah, ayah, pages) {
+  const arr = AYAH_PAGE_INDEX[String(surah)];
+  if (!arr || ayah == null) return -1;
+  const page = arr[Math.min(arr.length - 1, Math.max(0, ayah - 1))];
+  return pages.indexOf(page);
+}
+
+function SvgPage({ pageNum, focus, onAyahTap, playingAyah }) {
+  const [svg, setSvg] = useState(() => cachedPageSvg(pageNum));
+  const hostRef = useRef(null);
+
+  useEffect(() => {
+    let alive = true;
+    if (!svg) {
+      fetchPageSvg(pageNum)
+        .then((t) => alive && setSvg(t))
+        .catch(() => {});
+    }
+    return () => {
+      alive = false;
+    };
+  }, [pageNum, svg]);
+
+  /**
+   * ملاءمة الصفحة للصندوق المتاح: العرض ١٠٠٪ يحكم على الجوال، لكن على الشاشات
+   * العريضة/القصيرة يُقيَّد العرض بنسبة الصفحة × الارتفاع المتاح، فلا تُقتطع الصفحة
+   * ولا تحتاج تمريراً عموديّاً (نفس سلوك «المصحف الكامل» الذي يملأ بلا قصّ).
+   */
+  const fitToBox = () => {
+    const host = hostRef.current;
+    const svgEl = host?.querySelector('svg');
+    const box = host?.parentElement;
+    if (!svgEl || !box) return;
+    const vb = svgEl.viewBox && svgEl.viewBox.baseVal;
+    if (!vb || !vb.width || !vb.height) return;
+    const ratio = vb.width / vb.height;
+    const availW = box.clientWidth || host.clientWidth;
+    const availH = box.clientHeight;
+    if (!availW || !availH) return;
+    const w = Math.min(availW, availH * ratio);
+    svgEl.style.width = `${Math.round(w)}px`;
+    svgEl.style.height = 'auto';
+  };
+
+  // القصّ + التعتيم بعد الإدراج مباشرةً (نفس قصّ «المصحف الكامل» حتى يتطابق المقياس).
+  useEffect(() => {
+    const el = hostRef.current?.querySelector('svg');
+    if (!el) return;
+    cropSvgViewBox(el);
+    applySectionDim(el, focus);
+    // فيضٌ/تمييز الآية الجاري تشغيلها
+    el.querySelectorAll('.mushaf-playing').forEach((n) => n.classList.remove('mushaf-playing'));
+    if (playingAyah != null) {
+      el.querySelectorAll(`[data-surah="${focus.surah}"][data-aya="${playingAyah}"]`).forEach((n) =>
+        n.classList.add('mushaf-playing'),
+      );
+    }
+    fitToBox();
+  }, [svg, focus, playingAyah]);
+
+  useEffect(() => {
+    const onResize = () => fitToBox();
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  const handleClick = (e) => {
+    const wordEl = e.target.closest('[data-surah][data-aya]');
+    if (!wordEl) return;
+    const s = Number(wordEl.getAttribute('data-surah'));
+    const a = Number(wordEl.getAttribute('data-aya'));
+    if (s !== Number(focus.surah)) return;
+    if (a < focus.startAyah || a > focus.endAyah) return;
+    onAyahTap?.(a);
+  };
+
+  if (!svg) {
+    return (
+      <div className="flex h-full w-full items-center justify-center">
+        <p className="animate-pulse text-sm opacity-60">جارٍ تحميل الصفحة…</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-full w-full items-center justify-center overflow-hidden px-2">
+      <div
+        ref={hostRef}
+        onClick={handleClick}
+        className="section-mushaf-svg w-full select-none"
+        // eslint-disable-next-line react/no-danger
+        dangerouslySetInnerHTML={{ __html: svg }}
+      />
+    </div>
+  );
+}
+
+export default function SectionMushaf({ surah, startAyah, endAyah, onAyahTap, playingAyah }) {
+  const pages = useMemo(() => pagesForRange(surah, startAyah, endAyah), [surah, startAyah, endAyah]);
+  const focus = useMemo(
+    () => ({
+      surah: Number(surah),
+      startAyah: Number(startAyah),
+      endAyah: Number(endAyah),
+    }),
+    [surah, startAyah, endAyah],
+  );
+  const multiPage = pages.length > 1;
+
+  const [index, setIndex] = useState(0);
+  // الصفحة الحاليّة تُعاد للصفحة الأولى عند تغيّر المقطع نفسه (ركعةٌ جديدة).
+  useEffect(() => setIndex(0), [surah, startAyah, endAyah]);
+
+  // Auto-flip: لمّا تنتقل التلاوة لآيةٍ تقع في الصفحة التالية/السابقة، نقلب تلقائيّاً.
+  useEffect(() => {
+    if (!multiPage || playingAyah == null) return;
+    const i = pageIndexForAyah(focus.surah, playingAyah, pages);
+    if (i >= 0 && i !== index) setIndex(i);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playingAyah]);
+
+  // ===== السحب اللمسيّ/الفأريّ بين صفحات المقطع (Carousel أفقيّ، RTL آمن) =====
+  const trackRef = useRef(null);
+  const dragRef = useRef({ active: false, startX: 0, dx: 0 });
+  const [dragDx, setDragDx] = useState(0);
+  const [dragging, setDragging] = useState(false);
+
+  const onPointerDown = (e) => {
+    if (!multiPage) return;
+    dragRef.current = { active: true, startX: e.clientX, dx: 0 };
+    setDragging(true);
+  };
+  const onPointerMove = (e) => {
+    if (!dragRef.current.active) return;
+    const dx = e.clientX - dragRef.current.startX;
+    dragRef.current.dx = dx;
+    setDragDx(dx);
+  };
+  const endDrag = () => {
+    if (!dragRef.current.active) return;
+    const dx = dragRef.current.dx;
+    const w = trackRef.current?.clientWidth || 1;
+    const threshold = w * 0.18;
+    // تصفّح المصحف العربي: سحبٌ لليسار (dx < 0، كقلب صفحةٍ حقيقيّةٍ من اليمين لليسار)
+    // ⇒ الصفحة التالية (الآية الأحدث). سحبٌ لليمين (dx > 0) ⇒ الصفحة السابقة.
+    // (عُكست هنا بناءً على ملاحظة أنّ الاتجاه السابق كان معكوساً عن تصفّح المصحف الحقيقيّ.)
+    if (dx < -threshold && index < pages.length - 1) setIndex(index + 1);
+    else if (dx > threshold && index > 0) setIndex(index - 1);
+    dragRef.current = { active: false, startX: 0, dx: 0 };
+    setDragging(false);
+    setDragDx(0);
+  };
+
+  // التعتيم الناعم: أيّ كلمةٍ خارج المقطع تصير 0.22 بشفافيةٍ متحرّكة.
+  const css = `
+    .section-mushaf-svg svg { width: 100%; height: auto; display: block; }
+    .section-mushaf-svg svg path { fill: currentColor !important; }
+    .section-mushaf-svg svg [data-surah][data-aya] { transition: opacity .3s ease; cursor: pointer; }
+    .section-mushaf-svg svg .mushaf-dim { opacity: .22; }
+    .section-mushaf-svg svg .mushaf-in-range { opacity: 1; }
+    .section-mushaf-svg svg .mushaf-playing path { fill: var(--accent) !important; }
+    .section-mushaf-svg svg .mushaf-playing { opacity: 1 !important; }
+  `;
+
+  if (!pages.length) {
+    return (
+      <div className="flex flex-1 items-center justify-center">
+        <p className="text-sm opacity-60">تعذّر تحديد صفحة المقطع</p>
+      </div>
+    );
+  }
+
+  // معكوسٌ لأنّ المسار بصريّاً RTL: الصفحة ٠ على اليمين، فنزيحها بموجب index لليسار.
+  const baseOffsetPercent = -index * 100;
+  const dragOffsetPercent = trackRef.current?.clientWidth
+    ? (dragDx / trackRef.current.clientWidth) * 100
+    : 0;
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <style>{css}</style>
+      <div
+        ref={trackRef}
+        dir="ltr"
+        className="relative min-h-0 flex-1 touch-pan-y overflow-hidden"
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        onPointerLeave={endDrag}
+      >
+        {/*
+          dir="ltr" هنا مقصودٌ: المسار نفسه بنيةٌ هندسيّةٌ بحتة (شرائح متتابعة + translateX)،
+          لا نصّاً — لو تُرك موروثاً RTL من الصفحة، يعكس Flexbox ترتيب الشرائح بصريّاً
+          (الشريحة الأولى تُرسَم على اليمين لا اليسار)، فيتعارض مع حساب translateX السالب
+          ويخرج كلا الشريحتين عن نافذة العرض (هذا كان سبب "الصفحة البيضاء الفارغة" الحقيقيّ).
+          محتوى كل شريحةٍ (صفحة SVG) غير متأثّرٍ بهذا — الاتّجاه هنا للحاوية فقط.
+        */}
+        <div
+          className="flex h-full"
+          style={{
+            width: `${pages.length * 100}%`,
+            transform: `translateX(${baseOffsetPercent / pages.length + dragOffsetPercent / pages.length}%)`,
+            transition: dragging ? 'none' : 'transform 0.32s cubic-bezier(0.25,0.46,0.45,0.94)',
+          }}
+        >
+          {pages.map((p) => (
+            // كل شريحةٍ عرضها = ١/عدد الصفحات بالضبط من عرض المسار (لا ١٠٠٪ كاملة) —
+            // هذا هو إصلاح علّة "الصفحة الثانية فارغة": عرضٌ خاطئ (١٠٠٪) كان يجعل كل
+            // شريحةٍ بعرض المسار الكامل (= عرض الشاشة × عدد الصفحات)، فيقع المحتوى
+            // المُمركَز داخلها خارج نافذة العرض المرئيّة بعد الانزلاق.
+            <div
+              key={p}
+              className="h-full shrink-0"
+              style={{ width: `${100 / pages.length}%` }}
+            >
+              <SvgPage
+                pageNum={p}
+                focus={focus}
+                onAyahTap={onAyahTap}
+                playingAyah={playingAyah}
+              />
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {multiPage && (
+        <div className="flex shrink-0 items-center justify-center gap-1.5 py-1.5">
+          <div className="flex items-center gap-1.5 rounded-full bg-[var(--bg-main)] px-2.5 py-1">
+            {pages.map((p, i) => (
+              <button
+                key={p}
+                type="button"
+                onClick={() => setIndex(i)}
+                aria-label={`الانتقال إلى صفحة ${toArabicDigits(p)}`}
+                aria-current={i === index}
+                className="flex items-center justify-center p-0.5"
+              >
+                <span
+                  className="rounded-full transition-all duration-200"
+                  style={{
+                    width: i === index ? 14 : 6,
+                    height: 6,
+                    backgroundColor:
+                      i === index
+                        ? 'var(--accent)'
+                        : 'color-mix(in srgb, var(--text-quran) 30%, transparent)',
+                  }}
+                />
+              </button>
+            ))}
+            {/* رقم الصفحة الفعليّ من ترقيم المصحف الشريف (لا "صفحة ١ من ٢") */}
+            <span className="mr-0.5 text-[10px] font-semibold tabular-nums opacity-60">
+              {toArabicDigits(pages[index])}
+            </span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

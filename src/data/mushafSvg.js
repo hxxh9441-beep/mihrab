@@ -1,0 +1,140 @@
+// src/data/mushafSvg.js
+// تحميل صفحات المصحف (SVG) + قصّ الـviewBox + تعتيم الآيات خارج المقطع.
+// المصدر: public/mushaf-svg/*.svg — mushafdatabase (رخصة Sadaqa-e-Jaria).
+// مشترك بين «المصحف الكامل» (MushafPage) و«صفحة المقطع» (SectionMushaf) حتى لا
+// يتكرّر منطق الجلب والقصّ في مكانين ويتباعد مقياس العرض بينهما.
+
+/** ترقيمٌ ثلاثيٌّ: ١ ⇐ "001". */
+export const pad3 = (n) => String(n).padStart(3, '0');
+
+/** مخزنٌ بالذاكرة لنصّ SVG كل صفحةٍ — يمنع إعادة الجلب عند التنقّل ذهابًا وعودة. */
+const svgCache = new Map();
+
+export async function fetchPageSvg(pageNum) {
+  const key = pad3(pageNum);
+  if (svgCache.has(key)) return svgCache.get(key);
+  const res = await fetch(`/mushaf-svg/${key}.svg`);
+  if (!res.ok) throw new Error(`تعذّر تحميل صفحة SVG رقم ${pageNum}`);
+  const text = await res.text();
+  svgCache.set(key, text);
+  return text;
+}
+
+/** هل الصفحة مخزّنةٌ بالذاكرة بعد؟ (لتفادي وميض التحميل عند إعادة العرض) */
+export function cachedPageSvg(pageNum) {
+  return svgCache.get(pad3(pageNum)) ?? null;
+}
+
+// هامش صندوق المحتوى — عموديّ آمن، وأفقيّ موجبٌ يضبط مقياس «المصحف الكامل» (~١٥٠٪).
+// انظر التعليق المطوّل في MushafPage.jsx قبل تغييره.
+const BBOX_MARGIN_Y = 4;
+const BBOX_MARGIN_X = 7.36;
+
+// عناصر الترويسة/الهامش/رقم الصفحة — تُستثنى من حساب صندوق القصّ (تُقصّ عمليًّا).
+const EXCLUDED_SELECTOR =
+  '[data-type="juz-star"], [data-type="sajda-mehrab"], [id^="md-sajda-line-"], ' +
+  '[id*="margin-juz"], [id*="margin-sajda"], [id*="margin-sakta"], ' +
+  '[id*="header-surah-name"], [id*="header-juz-name"], [id*="non-quranic-page-number"]';
+
+/**
+ * يضبط viewBox الصفحة على صندوق النصّ القرآنيّ الحقيقيّ (getBBox فعليّ، لا تقريب).
+ * @param {SVGElement} svgEl
+ * @param {{hideSurahNameLines?: boolean}} opts — hideSurahNameLines: تُخفى أسطر اسم
+ *   السورة الداخلية (لوحتا ١ و٢ فقط) فتبقى البسملة والآيات وحدها متمركزة.
+ */
+export function cropSvgViewBox(svgEl, opts = {}) {
+  if (!svgEl) return;
+  try {
+    if (opts.hideSurahNameLines) {
+      svgEl.querySelectorAll('[data-type="surah-name"]').forEach((lineGroup) => {
+        lineGroup.style.display = 'none';
+      });
+    }
+
+    const excluded = svgEl.querySelectorAll(EXCLUDED_SELECTOR);
+    const prevDisplay = [];
+    excluded.forEach((el) => {
+      prevDisplay.push(el.style.display);
+      el.style.display = 'none';
+    });
+    const bodyBB = svgEl.getBBox();
+    excluded.forEach((el, i) => {
+      el.style.display = prevDisplay[i];
+    });
+
+    if (bodyBB && bodyBB.width > 0 && bodyBB.height > 0) {
+      const x = bodyBB.x - BBOX_MARGIN_X;
+      const y = bodyBB.y - BBOX_MARGIN_Y;
+      const w = bodyBB.width + BBOX_MARGIN_X * 2;
+      const h = bodyBB.height + BBOX_MARGIN_Y * 2;
+      svgEl.setAttribute('viewBox', `${x} ${y} ${w} ${h}`);
+    }
+  } catch {
+    /* getBBox قد يفشل نادراً قبل اكتمال التخطيط — نُبقي viewBox الأصليّ وقتها */
+  }
+}
+
+/**
+ * تعتيم كل ما هو خارج نطاق المقطع، وإبقاء المقطع (وترويسة سورته وبسملتها) واضحاً.
+ *
+ * يعتمد على وسوم الكلمات الموجودة أصلاً بملفّ SVG: `data-surah` و`data-aya`.
+ * أسطر الترويسة/البسملة لا تحمل وسماً بسورتها، فنسبتها تُستنتج من أقرب سطرٍ نصّيّ
+ * يليها (هي تسبق آيات سورتها دائماً في ترتيب الأسطر).
+ *
+ * @param {SVGElement} svgEl
+ * @param {{surah:number, startAyah:number, endAyah:number, dimOpacity?:number}} range
+ */
+export function applySectionDim(svgEl, range) {
+  if (!svgEl || !range) return;
+  const surah = Number(range.surah);
+  const from = Number(range.startAyah);
+  const to = Number(range.endAyah);
+  const dim = range.dimOpacity ?? 0.22;
+
+  // ١) الكلمات: داخل النطاق ⇒ واضحة، خارجها ⇒ معتمة.
+  svgEl.querySelectorAll('[data-surah][data-aya]').forEach((wordEl) => {
+    const s = Number(wordEl.getAttribute('data-surah'));
+    const a = Number(wordEl.getAttribute('data-aya'));
+    const inRange = s === surah && a >= from && a <= to;
+    wordEl.classList.toggle('mushaf-dim', !inRange);
+    wordEl.classList.toggle('mushaf-in-range', inRange);
+  });
+
+  // ٢) أسطر الترويسة والبسملة: نسبتُها لسورتها من أوّل سطرٍ نصّيّ بعدها.
+  const lineGroups = Array.from(svgEl.querySelectorAll('g[id^="md-line-"]'));
+  lineGroups.forEach((lineEl, idx) => {
+    const type = lineEl.getAttribute('data-type');
+    if (type === 'text' || type === 'empty') return;
+    let lineSurah = null;
+    const probe = lineEl.querySelector('[data-surah]');
+    if (probe) lineSurah = Number(probe.getAttribute('data-surah'));
+    if (lineSurah == null) {
+      for (let i = idx + 1; i < lineGroups.length; i++) {
+        const w = lineGroups[i].querySelector('[data-surah][data-aya]');
+        if (w) {
+          lineSurah = Number(w.getAttribute('data-surah'));
+          break;
+        }
+      }
+    }
+    // ترويسة الزاوية (الهامش) تتبع آخر سورةٍ بالصفحة عادةً — نُبقيها واضحةً دائماً
+    // إن كانت من سورة المقطع أو بلا نسبةٍ مؤكّدة.
+    const dimmed = lineSurah != null && lineSurah !== surah;
+    lineEl.classList.toggle('mushaf-dim', dimmed);
+  });
+
+  // ٣) نجمة الجزء/علامات الهامش تبقى خفيفةً دائماً (ليست آياتٍ ولا تُشوِّش المقطع).
+  svgEl.querySelectorAll('[data-type="juz-star"], [data-type="sajda-mehrab"]').forEach((el) => {
+    el.classList.add('mushaf-dim');
+  });
+}
+
+/**
+ * يُطبّق قصّ الـviewBox + التعتيم على عنصر SVG مُدرَجٍ حديثاً، ثم يُعيده.
+ * @param {SVGElement} svgEl
+ * @param {{focus?: {surah:number,startAyah:number,endAyah:number}, hideSurahNameLines?: boolean}} opts
+ */
+export function prepareSvgPage(svgEl, opts = {}) {
+  cropSvgViewBox(svgEl, { hideSurahNameLines: opts.hideSurahNameLines });
+  if (opts.focus) applySectionDim(svgEl, opts.focus);
+}
