@@ -18,7 +18,7 @@ import {
   toArabicDigits,
 } from '../data/mushafData';
 import { cachedPageSvg, fetchPageSvg, cropSvgViewBox } from '../data/mushafSvg';
-import { AYAH_RECITERS } from '../data/reciters';
+import { AYAH_RECITERS, DEFAULT_RECITER_ID, resolveAyahReciterId } from '../data/reciters';
 import NowPlayingBar from './NowPlayingBar';
 export {
   AYAH_MEDALLION_ASPECT,
@@ -450,11 +450,12 @@ export function SurahBand({ name, rowPx, titleCap = SURAH_TITLE_SIZE_PX }) {
  * انظر public/mushaf-svg/LICENSE-mushafdatabase.txt). يحمّل صفحة الطلب ويُسبِّق تحميل
  * المجاورتين (السابقة والتالية) لتنقّلٍ سلسٍ، ويتراجع صامتاً لو تعذّر الجلب.
  */
-/** القارئ المحفوظ من الصفحة الرئيسيّة (نفس المفتاح الذي يستخدمه App.jsx) — افتراضٌ معقولٌ لو غاب. */
-const DEFAULT_RECITER_ID = 'Alafasy_128kbps';
+/** القارئ المحفوظ من الصفحة الرئيسيّة (نفس المفتاح الذي يستخدمه App.jsx). لو كان قارئاً
+ *  بلا ملفّات آياتٍ مفردةٍ (خالد المهنا) أو غير معروفٍ، يُستعمل الافتراضيّ هنا فقط — دون
+ *  تغيير اختيار الصفحة الرئيسيّة المحفوظ. */
 function savedReciterId() {
   try {
-    return localStorage.getItem('mihrab_reciter') || DEFAULT_RECITER_ID;
+    return resolveAyahReciterId(localStorage.getItem('mihrab_reciter'));
   } catch {
     return DEFAULT_RECITER_ID;
   }

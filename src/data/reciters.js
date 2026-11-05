@@ -23,4 +23,15 @@ export const RECITERS = [
 /** قرّاءٌ يدعمون تشغيل آيةٍ مفردةٍ (كل المصحف الكامل يعتمد على هذا) — يستثني خالد المهنا. */
 export const AYAH_RECITERS = RECITERS.filter((r) => r.source === "everyayah");
 
-export const DEFAULT_RECITER_ID = "Alafasy_128kbps"; // قارئٌ افتراضيٌّ آمنٌ لو تعذّر القراءة من التخزين
+// القارئ الافتراضيّ — يجب أن يكون من القائمة أعلاه (وممّن يدعمون الآية المفردة).
+export const DEFAULT_RECITER_ID = AYAH_RECITERS[0].id;
+
+/** قارئٌ صالحٌ من القائمة: المحفوظ إن كان معروفاً، وإلّا الافتراضيّ. */
+export function resolveReciterId(savedId) {
+  return RECITERS.some((r) => r.id === savedId) ? savedId : DEFAULT_RECITER_ID;
+}
+
+/** مثل resolveReciterId لكن لمن يدعم تشغيل آيةٍ مفردةٍ فقط (المصحف الكامل). */
+export function resolveAyahReciterId(savedId) {
+  return AYAH_RECITERS.some((r) => r.id === savedId) ? savedId : DEFAULT_RECITER_ID;
+}

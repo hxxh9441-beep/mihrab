@@ -48,7 +48,7 @@ const SURAHS_META = SURAHS_META_FULL;
 const QURAN_DB = QURAN_DB_FULL;
 
 // القراء المعتمدون — مصدرٌ مشتركٌ في src/data/reciters.js (يستعمله أيضاً المصحف الكامل).
-import { RECITERS } from './data/reciters';
+import { RECITERS, DEFAULT_RECITER_ID, resolveReciterId } from './data/reciters';
 
 // تحويل الأرقام إلى أرقام عربية مشرقية لآيات المصحف
 const toArabicDigits = (num) => {
@@ -91,6 +91,41 @@ const getSurahName = (surahNum) => {
   return found ? found.name : `سورة رقم ${surahNum}`;
 };
 
+// ==========================================
+// التحقّق من صحّة المقاطع — مشتركٌ بين نافذة الإضافة/التعديل واستيراد النسخة الاحتياطيّة،
+// حتى لا يدخل التطبيقَ مقطعٌ بآياتٍ غير موجودةٍ (يُظهر نصّاً بديلاً وروابط صوتٍ معطوبة).
+// ==========================================
+const PRAYER_KEYS = ["maghrib", "isha", "fajr"];
+const STATUS_KEYS = ["mastered", "medium", "review"];
+
+const getSurahAyahCount = (surahNum) =>
+  SURAHS_META.find((s) => s.number === Number(surahNum))?.ayahsCount ?? 0;
+
+/** رسالة خطأٍ بالعربيّة لو كان نطاق الركعة غير صالح، وإلّا null. */
+const validateRaka = (raka, label) => {
+  if (!raka || typeof raka !== "object") return `بيانات ${label} ناقصة`;
+  const surah = Number(raka.surah);
+  const start = Number(raka.startAyah);
+  const end = Number(raka.endAyah);
+  const count = getSurahAyahCount(surah);
+  if (!Number.isInteger(surah) || count === 0) return `${label}: رقم السورة غير صحيح`;
+  if (!Number.isInteger(start) || !Number.isInteger(end)) return `${label}: أرقام الآيات غير صحيحة`;
+  if (start < 1 || end < 1) return `${label}: رقم الآية يبدأ من ١`;
+  if (start > end) return `${label}: آية البداية بعد آية النهاية`;
+  if (end > count) {
+    return `${label}: سورة ${getSurahName(surah)} عدد آياتها ${toArabicDigits(count)} فقط`;
+  }
+  return null;
+};
+
+/** رسالة خطأٍ لو كان المقطع كلّه غير صالح، وإلّا null. */
+const validateSection = (sec) => {
+  if (!sec || typeof sec !== "object") return "مقطعٌ غير صالح";
+  if (!PRAYER_KEYS.includes(sec.prayer)) return "اسم الصلاة غير معروف";
+  if (!STATUS_KEYS.includes(sec.status)) return "مستوى الإتقان غير معروف";
+  return validateRaka(sec.raka1, "الركعة الأولى") || validateRaka(sec.raka2, "الركعة الثانية");
+};
+
 // حساب الوقت التقريبي للتلاوة بناءً على عدد الكلمات (متوسط الترتيل ~ 65 كلمة/دقيقة)
 const calculateEstMinutes = (surahNum, startAyah, endAyah) => {
   const ayahs = getAyahsForRaka(surahNum, startAyah, endAyah);
@@ -99,8 +134,9 @@ const calculateEstMinutes = (surahNum, startAyah, endAyah) => {
   return mins;
 };
 
-// البيانات الافتراضية الأولية للمحراب
-const INITIAL_SECTIONS = [
+// مقاطع أمثلةٍ تُضاف مرّةً واحدةً فقط في أوّل تشغيلٍ على الجهاز (راجع loadData) —
+// لا تُعاد أبداً بعدها، حتى لو حذف الإمام كل مقاطعه.
+const DEMO_SECTIONS = [
   {
     id: 1,
     prayer: "maghrib",
@@ -283,30 +319,6 @@ const INITIAL_SECTIONS = [
   }
 ];
 
-const INITIAL_HISTORY = [
-  {
-    id: 101,
-    sectionId: 6,
-    prayer: "isha",
-    dateISO: new Date(Date.now() - 86400000 * 3).toISOString().split('T')[0],
-    dateHijri: getFormattedHijri(new Date(Date.now() - 86400000 * 3))
-  },
-  {
-    id: 102,
-    sectionId: 7,
-    prayer: "fajr",
-    dateISO: new Date(Date.now() - 86400000 * 5).toISOString().split('T')[0],
-    dateHijri: getFormattedHijri(new Date(Date.now() - 86400000 * 5))
-  },
-  {
-    id: 103,
-    sectionId: 1,
-    prayer: "maghrib",
-    dateISO: new Date(Date.now() - 86400000 * 6).toISOString().split('T')[0],
-    dateHijri: getFormattedHijri(new Date(Date.now() - 86400000 * 6))
-  }
-];
-
 // ==========================================
 // 2. طبقة قاعدة البيانات المحلية (IndexedDB + LocalStorage Fallback)
 // ==========================================
@@ -337,6 +349,49 @@ const openMihrabDB = () => {
   });
 };
 
+const SEEDED_KEY = "mihrab_seeded";
+
+/** يقرأ مصفوفةً محفوظةً في localStorage؛ null لو غير موجودةٍ أو تالفة. */
+const parseStoredArray = (raw) => {
+  if (raw == null) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+};
+
+const readAllFromDB = async () => {
+  const db = await openMihrabDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(["sections", "history"], "readonly");
+    const sReq = tx.objectStore("sections").getAll();
+    const hReq = tx.objectStore("history").getAll();
+    tx.oncomplete = () => resolve({ sections: sReq.result || [], history: hReq.result || [] });
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+};
+
+/** يحفظ الحالة كاملةً في المخزنَين (localStorage احتياطٌ إن تعذّرت IndexedDB). */
+const persistAll = async (sections, history) => {
+  try {
+    localStorage.setItem("mihrab_sections", JSON.stringify(sections));
+    localStorage.setItem("mihrab_history", JSON.stringify(history));
+  } catch {}
+  try {
+    const db = await openMihrabDB();
+    const tx = db.transaction(["sections", "history"], "readwrite");
+    const sStore = tx.objectStore("sections");
+    const hStore = tx.objectStore("history");
+    sStore.clear();
+    hStore.clear();
+    sections.forEach((item) => sStore.put(item));
+    history.forEach((item) => hStore.put(item));
+  } catch {}
+};
+
 // ==========================================
 // 3. المكون الرئيسي للتطبيق (App)
 // ==========================================
@@ -365,8 +420,10 @@ export default function App() {
   const [statusFilter, setStatusFilter] = useState("all");
 
   // البيانات (sections & history)
-  const [sections, setSections] = useState(INITIAL_SECTIONS);
-  const [history, setHistory] = useState(INITIAL_HISTORY);
+  // تبدأ فارغةً حتى تُقرأ البيانات الحقيقيّة من التخزين — لا تُعرض مقاطع وهميّةٌ لحظة الفتح.
+  const [sections, setSections] = useState([]);
+  const [history, setHistory] = useState([]);
+  const [dataLoaded, setDataLoaded] = useState(false);
 
   // المقطع المفتوح حالياً للمراجعة — يُستعاد أيضاً (راجع تعليق activeScreen أعلاه).
   const [activeSectionId, setActiveSectionId] = useState(() => loadUiState()?.sectionId ?? null);
@@ -375,7 +432,7 @@ export default function App() {
   const [focusedRaka, setFocusedRaka] = useState(() => loadUiState()?.raka ?? 1);
 
   // إعدادات الصوت والقارئ
-  const [reciter, setReciter] = useState("Alafasy_128kbps");
+  const [reciter, setReciter] = useState(DEFAULT_RECITER_ID);
   const [playingState, setPlayingState] = useState({
     isPlaying: false,
     raka: null, // 1 | 2
@@ -507,41 +564,53 @@ export default function App() {
         const savedTheme = localStorage.getItem("mihrab_theme");
         if (savedTheme === "dark") setDarkMode(true);
         const savedReciter = localStorage.getItem("mihrab_reciter");
-        if (savedReciter) setReciter(savedReciter);
+        setReciter(resolveReciterId(savedReciter));
       } catch {}
 
+      // الأولويّة: IndexedDB ← نسخة localStorage ← أمثلةٌ تجريبيّةٌ (أوّل تشغيلٍ فقط).
+      // علامة SEEDED_KEY تمنع إعادة الأمثلة أبداً — لو حذف الإمام كل مقاطعه تبقى القائمة فارغة.
+      let lsSections = null;
+      let lsHistory = null;
+      let alreadySeeded = false;
       try {
-        const db = await openMihrabDB();
-        const tx = db.transaction(["sections", "history"], "readonly");
-        const sReq = tx.objectStore("sections").getAll();
-        const hReq = tx.objectStore("history").getAll();
+        lsSections = parseStoredArray(localStorage.getItem("mihrab_sections"));
+        lsHistory = parseStoredArray(localStorage.getItem("mihrab_history"));
+        alreadySeeded = localStorage.getItem(SEEDED_KEY) === "1";
+      } catch {}
 
-        sReq.onsuccess = async () => {
-          if (!mounted) return;
-          if (sReq.result && sReq.result.length > 0) {
-            setSections(sReq.result);
-          } else {
-            // بذر البيانات الأولية في IndexedDB
-            const seedTx = db.transaction(["sections", "history"], "readwrite");
-            INITIAL_SECTIONS.forEach((item) => seedTx.objectStore("sections").put(item));
-            INITIAL_HISTORY.forEach((item) => seedTx.objectStore("history").put(item));
-          }
-        };
-        hReq.onsuccess = () => {
-          if (!mounted) return;
-          if (hReq.result && hReq.result.length > 0) {
-            setHistory(hReq.result);
-          }
-        };
+      let dbData = null;
+      try {
+        dbData = await readAllFromDB();
       } catch {
-        // Fallback to localStorage if IndexedDB is restricted
-        try {
-          const lsSections = localStorage.getItem("mihrab_sections");
-          const lsHistory = localStorage.getItem("mihrab_history");
-          if (lsSections) setSections(JSON.parse(lsSections));
-          if (lsHistory) setHistory(JSON.parse(lsHistory));
-        } catch {}
+        // IndexedDB غير متاحةٍ (تصفّحٌ خاصّ مثلاً) — نكمل بنسخة localStorage وحدها.
       }
+      if (!mounted) return;
+
+      let nextSections;
+      let nextHistory;
+      if (dbData && (dbData.sections.length > 0 || dbData.history.length > 0)) {
+        nextSections = dbData.sections;
+        nextHistory = dbData.history;
+      } else if (lsSections !== null) {
+        // بياناتٌ سبق حفظها (ولو قائمةً فارغةً عمداً) — تُحترم كما هي ولا تُستبدل بالأمثلة.
+        nextSections = lsSections;
+        nextHistory = lsHistory || [];
+      } else if (!alreadySeeded) {
+        nextSections = DEMO_SECTIONS;
+        nextHistory = [];
+      } else {
+        nextSections = [];
+        nextHistory = [];
+      }
+
+      try {
+        localStorage.setItem(SEEDED_KEY, "1");
+      } catch {}
+      setSections(nextSections);
+      setHistory(nextHistory);
+      setDataLoaded(true);
+      // توحيد المخزنَين: ما قُرئ من أحدهما يُكتب في الآخر حتى لا يتباعدا.
+      persistAll(nextSections, nextHistory);
     };
     loadData();
     return () => {
@@ -549,22 +618,8 @@ export default function App() {
     };
   }, []);
 
-  const syncDataToDB = useCallback(async (newSections, newHistory) => {
-    try {
-      localStorage.setItem("mihrab_sections", JSON.stringify(newSections));
-      localStorage.setItem("mihrab_history", JSON.stringify(newHistory));
-    } catch {}
-
-    try {
-      const db = await openMihrabDB();
-      const tx = db.transaction(["sections", "history"], "readwrite");
-      const sStore = tx.objectStore("sections");
-      const hStore = tx.objectStore("history");
-      sStore.clear();
-      hStore.clear();
-      newSections.forEach((s) => sStore.put(s));
-      newHistory.forEach((h) => hStore.put(h));
-    } catch {}
+  const syncDataToDB = useCallback((newSections, newHistory) => {
+    persistAll(newSections, newHistory);
   }, []);
 
   // المصحف كامل مضمَّنٌ محلياً (QURAN_DB_FULL) — لا حاجة لجلب أي آيةٍ من الإنترنت.
@@ -808,12 +863,13 @@ export default function App() {
   // تحقّقٌ لمرّةٍ واحدةٍ بعد تحميل المقاطع الحقيقيّة (من DB/localStorage، لا الافتراضيّة):
   // لو كان المقطع المُستعاد محذوفاً فعليّاً، رجوعٌ آمنٌ للرئيسية بدل شاشةٍ فارغةٍ معلَّقة.
   useEffect(() => {
+    if (!dataLoaded) return;
     if (activeScreen === "review" && activeSectionId != null && !activeSection) {
       setActiveScreen("home");
       setActiveSectionId(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sections]);
+  }, [sections, dataLoaded]);
 
   // إيقاف الصوت عند الخروج من شاشة المراجعة
   useEffect(() => {
@@ -1031,27 +1087,74 @@ export default function App() {
     showToast("تم تصدير النسخة الاحتياطية (JSON) بنجاح");
   };
 
+  // الاستيراد على مرحلتين: قراءةٌ وتحقّقٌ كاملٌ أوّلاً، ثمّ نافذة تأكيدٍ قبل الاستبدال —
+  // لأنّ الاستيراد يحلّ محلّ كل المقاطع والسجلّ الحاليّين، وملفٌّ تالفٌ كان يُسقط التطبيق كلّه.
+  const [pendingImport, setPendingImport] = useState(null); // {sections, history, fileName}
+
   const handleImportBackup = (e) => {
-    const file = e.target.files?.[0];
+    const input = e.target;
+    const file = input.files?.[0];
     if (!file) return;
     const reader = new FileReader();
+    // تفريغ الحقل بعد انتهاء القراءة حتى يمكن اختيار نفس الملفّ مرّةً ثانيةً بعد الإلغاء.
+    reader.onloadend = () => {
+      input.value = "";
+    };
     reader.onload = (event) => {
+      let parsed;
       try {
-        const parsed = JSON.parse(event.target.result);
-        if (Array.isArray(parsed.sections)) {
-          setSections(parsed.sections);
-          const importedHistory = Array.isArray(parsed.history) ? parsed.history : [];
-          setHistory(importedHistory);
-          syncDataToDB(parsed.sections, importedHistory);
-          showToast("تم استيراد بيانات المحراب بنجاح!");
-        } else {
-          showToast("ملف النسخة الاحتياطية غير صالح", "error");
-        }
+        parsed = JSON.parse(event.target.result);
       } catch {
         showToast("تعذر قراءة ملف JSON", "error");
+        return;
       }
+      if (!parsed || !Array.isArray(parsed.sections)) {
+        showToast("ملف النسخة الاحتياطية غير صالح", "error");
+        return;
+      }
+      const ids = new Set();
+      for (let i = 0; i < parsed.sections.length; i++) {
+        const sec = parsed.sections[i];
+        const error = validateSection(sec);
+        if (error) {
+          showToast(`المقطع رقم ${toArabicDigits(i + 1)} في الملف غير صالح — ${error}`, "error");
+          return;
+        }
+        if (sec.id == null || ids.has(sec.id)) {
+          showToast(`المقطع رقم ${toArabicDigits(i + 1)} في الملف بلا معرّفٍ فريد`, "error");
+          return;
+        }
+        ids.add(sec.id);
+      }
+      const rawHistory = Array.isArray(parsed.history) ? parsed.history : [];
+      // سجلّاتٌ تالفةٌ في الأرشيف لا تُفشل الاستيراد كلّه — تُتجاهل فقط.
+      const importedHistory = rawHistory.filter(
+        (h) =>
+          h &&
+          typeof h === "object" &&
+          h.id != null &&
+          PRAYER_KEYS.includes(h.prayer) &&
+          typeof h.dateISO === "string" &&
+          /^\d{4}-\d{2}-\d{2}$/.test(h.dateISO)
+      );
+      setPendingImport({
+        sections: parsed.sections,
+        history: importedHistory,
+        skippedHistory: rawHistory.length - importedHistory.length,
+        fileName: file.name
+      });
     };
+    reader.onerror = () => showToast("تعذر قراءة الملف", "error");
     reader.readAsText(file);
+  };
+
+  const confirmImport = () => {
+    if (!pendingImport) return;
+    setSections(pendingImport.sections);
+    setHistory(pendingImport.history);
+    syncDataToDB(pendingImport.sections, pendingImport.history);
+    setPendingImport(null);
+    showToast("تم استيراد بيانات المحراب بنجاح!");
   };
 
   // دوال مساعدة للعرض
@@ -2111,6 +2214,48 @@ export default function App() {
         </div>
       )}
 
+      {/* نافذة تأكيد الاستيراد — الاستيراد يستبدل كل البيانات الحاليّة */}
+      {pendingImport && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-sm rounded-2xl border-2 border-amber-500/40 bg-[var(--bg-card)] text-[var(--text-quran)] p-5 shadow-2xl space-y-4">
+            <div className="flex items-center gap-2">
+              <Upload className="w-5 h-5 text-amber-600 shrink-0" />
+              <h3 className="text-base font-extrabold">تأكيد استيراد النسخة الاحتياطية</h3>
+            </div>
+            <div className="text-sm opacity-85 space-y-1.5">
+              <p>
+                الملف يحتوي {toArabicDigits(pendingImport.sections.length)} مقطعاً و
+                {toArabicDigits(pendingImport.history.length)} تلاوة في السجل.
+              </p>
+              {pendingImport.skippedHistory > 0 && (
+                <p className="text-xs opacity-80">
+                  ({toArabicDigits(pendingImport.skippedHistory)} سجل تالف سيُتجاهل)
+                </p>
+              )}
+              <p className="font-bold text-rose-600">
+                سيحلّ محلّ كل مقاطعك وسجلّك الحاليّين ({toArabicDigits(sections.length)} مقطعاً). يُنصح بتصدير نسخةٍ من بياناتك الحاليّة أولاً.
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setPendingImport(null)}
+                className="px-4 py-2 rounded-xl border border-[var(--border)] bg-[var(--bg-main)] font-bold text-sm"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                onClick={confirmImport}
+                className="px-4 py-2 rounded-xl bg-amber-600 text-white font-extrabold text-sm shadow-md hover:opacity-95"
+              >
+                استبدال واستيراد
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* قارئ المصحف الكامل — طبقةٌ كاملة (fixed inset-0 z-50) فوق أي شاشة */}
       {showMushaf && <MushafPage onClose={() => setShowMushaf(false)} />}
     </div>
@@ -2134,12 +2279,23 @@ function SectionModal({ initialData, defaultPrayer, onClose, onSave }) {
   const [r2End, setR2End] = useState(initialData?.raka2?.endAyah || 8);
   const [r2Notes, setR2Notes] = useState(initialData?.raka2?.notes || "");
 
+  const [formError, setFormError] = useState(null);
+  const r1Count = getSurahAyahCount(r1Surah);
+  const r2Count = getSurahAyahCount(r2Surah);
+
   const handleSubmit = (e) => {
     e.preventDefault();
-    const s1 = Number(r1Start) || 1;
-    const e1 = Math.max(s1, Number(r1End) || s1);
-    const s2 = Number(r2Start) || 1;
-    const e2 = Math.max(s2, Number(r2End) || s2);
+    const s1 = Number(r1Start);
+    const e1 = Number(r1End);
+    const s2 = Number(r2Start);
+    const e2 = Number(r2End);
+    const error =
+      validateRaka({ surah: Number(r1Surah), startAyah: s1, endAyah: e1 }, "الركعة الأولى") ||
+      validateRaka({ surah: Number(r2Surah), startAyah: s2, endAyah: e2 }, "الركعة الثانية");
+    if (error) {
+      setFormError(error);
+      return;
+    }
 
     const payload = {
       ...(initialData || {}),
@@ -2179,7 +2335,7 @@ function SectionModal({ initialData, defaultPrayer, onClose, onSave }) {
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 text-xs sm:text-sm">
+        <form onSubmit={handleSubmit} noValidate className="space-y-4 text-xs sm:text-sm">
           {/* الصلاة ومستوى الإتقان */}
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -2223,6 +2379,7 @@ function SectionModal({ initialData, defaultPrayer, onClose, onSave }) {
                     const meta = SURAHS_META.find((m) => m.number === num);
                     setR1Start(1);
                     setR1End(meta ? Math.min(meta.ayahsCount, 15) : 5);
+                    setFormError(null);
                   }}
                   className="w-full p-2 rounded-lg border border-[var(--border)] bg-[var(--bg-card)] font-bold"
                 >
@@ -2232,14 +2389,19 @@ function SectionModal({ initialData, defaultPrayer, onClose, onSave }) {
                     </option>
                   ))}
                 </select>
+                <p className="mt-1 text-[11px] opacity-65">عدد آياتها: {toArabicDigits(r1Count)}</p>
               </div>
               <div>
                 <label className="block text-xs mb-1">من آية:</label>
                 <input
                   type="number"
                   min="1"
+                  max={r1Count || undefined}
                   value={r1Start}
-                  onChange={(e) => setR1Start(e.target.value)}
+                  onChange={(e) => {
+                    setR1Start(e.target.value);
+                    setFormError(null);
+                  }}
                   className="w-full p-2 rounded-lg border border-[var(--border)] bg-[var(--bg-card)] font-bold"
                 />
               </div>
@@ -2248,8 +2410,12 @@ function SectionModal({ initialData, defaultPrayer, onClose, onSave }) {
                 <input
                   type="number"
                   min="1"
+                  max={r1Count || undefined}
                   value={r1End}
-                  onChange={(e) => setR1End(e.target.value)}
+                  onChange={(e) => {
+                    setR1End(e.target.value);
+                    setFormError(null);
+                  }}
                   className="w-full p-2 rounded-lg border border-[var(--border)] bg-[var(--bg-card)] font-bold"
                 />
               </div>
@@ -2280,6 +2446,7 @@ function SectionModal({ initialData, defaultPrayer, onClose, onSave }) {
                     const meta = SURAHS_META.find((m) => m.number === num);
                     setR2Start(1);
                     setR2End(meta ? Math.min(meta.ayahsCount, 15) : 5);
+                    setFormError(null);
                   }}
                   className="w-full p-2 rounded-lg border border-[var(--border)] bg-[var(--bg-card)] font-bold"
                 >
@@ -2289,14 +2456,19 @@ function SectionModal({ initialData, defaultPrayer, onClose, onSave }) {
                     </option>
                   ))}
                 </select>
+                <p className="mt-1 text-[11px] opacity-65">عدد آياتها: {toArabicDigits(r2Count)}</p>
               </div>
               <div>
                 <label className="block text-xs mb-1">من آية:</label>
                 <input
                   type="number"
                   min="1"
+                  max={r2Count || undefined}
                   value={r2Start}
-                  onChange={(e) => setR2Start(e.target.value)}
+                  onChange={(e) => {
+                    setR2Start(e.target.value);
+                    setFormError(null);
+                  }}
                   className="w-full p-2 rounded-lg border border-[var(--border)] bg-[var(--bg-card)] font-bold"
                 />
               </div>
@@ -2305,8 +2477,12 @@ function SectionModal({ initialData, defaultPrayer, onClose, onSave }) {
                 <input
                   type="number"
                   min="1"
+                  max={r2Count || undefined}
                   value={r2End}
-                  onChange={(e) => setR2End(e.target.value)}
+                  onChange={(e) => {
+                    setR2End(e.target.value);
+                    setFormError(null);
+                  }}
                   className="w-full p-2 rounded-lg border border-[var(--border)] bg-[var(--bg-card)] font-bold"
                 />
               </div>
@@ -2322,6 +2498,15 @@ function SectionModal({ initialData, defaultPrayer, onClose, onSave }) {
               />
             </div>
           </div>
+
+          {formError && (
+            <p
+              role="alert"
+              className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 font-bold text-rose-600"
+            >
+              {formError}
+            </p>
+          )}
 
           <div className="flex items-center justify-end gap-2 pt-2">
             <button

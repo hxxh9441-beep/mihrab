@@ -1,32 +1,133 @@
-const CACHE_NAME = 'mihrab-local-first-v1';
-const AUDIO_CACHE = 'mihrab-audio-cache-v1';
+// عامل الخدمة (Service Worker) لمحراب — ثلاثة أهداف:
+//  ١) التطبيق يفتح بلا إنترنت: ملفّات الواجهة (JS/CSS) والخطوط وبيانات المصحف تُحفظ محلّيًّا.
+//  ٢) التحديثات تصل: index.html يُجلب من الشبكة أوّلاً (والمخزَّن احتياطٌ فقط عند انقطاعها)،
+//     فأيّ نشرٍ جديدٍ يظهر من أوّل فتحٍ متّصل — لا يعلق المستخدم على نسخةٍ قديمةٍ للأبد.
+//  ٣) لا يُخزَّن ردٌّ فاشلٌ أبداً (404/500/انقطاع) — وإلّا بقيت آيةٌ أو صفحةٌ معطوبةً دائماً.
 
-const CORE_ASSETS = ['/', '/index.html', '/manifest.json'];
+const SHELL_CACHE = 'mihrab-shell-v2';   // index.html + ملفّات /assets/ + manifest + بيانات المصحف
+const PAGES_CACHE = 'mihrab-pages-v1';   // صفحات SVG — تُخزَّن عند أوّل عرضٍ لكلّ صفحة
+const FONTS_CACHE = 'mihrab-fonts-v1';   // Google Fonts + الخطّ العثمانيّ
+const AUDIO_CACHE = 'mihrab-audio-v2';   // v1 القديم قد يحوي ردوداً فاشلةً مخزّنة — يُحذف بالتفعيل
+const KNOWN_CACHES = [SHELL_CACHE, PAGES_CACHE, FONTS_CACHE, AUDIO_CACHE];
+
+const INDEX_URL = '/index.html';
+const CORE_ASSETS = ['/manifest.json', '/data/mushaf-pages.json'];
+const NAV_TIMEOUT_MS = 4000;
+
+const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com', 'raw.githubusercontent.com'];
+
+/** يستخرج ملفّات /assets/ المُشار إليها في index.html (أسماؤها تتغيّر مع كلّ بناء). */
+function assetUrlsFromHtml(html) {
+  const urls = new Set();
+  const re = /(?:src|href)=["']([^"']*\/assets\/[^"']+)["']/g;
+  let m;
+  while ((m = re.exec(html))) urls.add(new URL(m[1], self.location.origin).pathname);
+  return [...urls];
+}
+
+/** يخزّن index.html وملفّاته، ويحذف ملفّات /assets/ القديمة التي لم يعد يُشار إليها. */
+async function cacheShell(html) {
+  const cache = await caches.open(SHELL_CACHE);
+  const assets = assetUrlsFromHtml(html);
+  await cache.put(INDEX_URL, new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }));
+  await Promise.all(
+    assets.map(async (url) => {
+      if (await cache.match(url)) return;
+      const res = await fetch(url);
+      if (res.ok) await cache.put(url, res);
+    })
+  );
+  const keep = new Set(assets);
+  for (const req of await cache.keys()) {
+    const path = new URL(req.url).pathname;
+    if (path.startsWith('/assets/') && !keep.has(path)) await cache.delete(req);
+  }
+}
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE_NAME).then(c => c.addAll(CORE_ASSETS)));
+  e.waitUntil(
+    (async () => {
+      const cache = await caches.open(SHELL_CACHE);
+      await Promise.all(
+        CORE_ASSETS.map(async (url) => {
+          const res = await fetch(url, { cache: 'no-cache' });
+          if (res.ok) await cache.put(url, res);
+        })
+      );
+      const res = await fetch(INDEX_URL, { cache: 'no-cache' });
+      if (res.ok) await cacheShell(await res.text());
+    })().catch(() => {})
+  );
   self.skipWaiting();
 });
 
 self.addEventListener('activate', (e) => {
-  e.waitUntil(self.clients.claim());
+  e.waitUntil(
+    (async () => {
+      for (const name of await caches.keys()) {
+        if (!KNOWN_CACHES.includes(name)) await caches.delete(name);
+      }
+      await self.clients.claim();
+    })()
+  );
 });
 
+/** الشبكة أوّلاً (بمهلة) لصفحة التطبيق، والنسخة المخزّنة عند الانقطاع فقط. */
+async function handleNavigation(request) {
+  try {
+    const res = await Promise.race([
+      fetch(request, { cache: 'no-cache' }),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), NAV_TIMEOUT_MS)),
+    ]);
+    if (res.ok) {
+      const html = await res.clone().text();
+      cacheShell(html).catch(() => {});
+      return res;
+    }
+    throw new Error(`HTTP ${res.status}`);
+  } catch {
+    const cached = await caches.match(INDEX_URL);
+    if (cached) return cached;
+    return fetch(request);
+  }
+}
+
+/** المخزَّن أوّلاً، وإلّا الشبكة — ولا يُخزَّن إلّا ردٌّ ناجحٌ (200). */
+async function cacheFirst(request, cacheName, fetchOptions) {
+  const cache = await caches.open(cacheName);
+  const cached = await cache.match(request.url);
+  if (cached) return cached;
+  const res = await fetch(fetchOptions ? request.url : request, fetchOptions);
+  if (res.ok && res.status === 200) await cache.put(request.url, res.clone());
+  return res;
+}
+
 self.addEventListener('fetch', (e) => {
-  const url = new URL(e.request.url);
-  if (url.hostname.includes('everyayah.com')) {
-    e.respondWith(
-      caches.open(AUDIO_CACHE).then(cache =>
-        cache.match(e.request).then(cached => {
-          if (cached) return cached;
-          return fetch(e.request).then(res => {
-            cache.put(e.request, res.clone());
-            return res;
-          });
-        })
-      )
-    );
+  const { request } = e;
+  if (request.method !== 'GET') return;
+  const url = new URL(request.url);
+
+  if (request.mode === 'navigate' && url.origin === self.location.origin) {
+    e.respondWith(handleNavigation(request));
     return;
   }
-  e.respondWith(caches.match(e.request).then(c => c || fetch(e.request)));
+
+  if (url.origin === self.location.origin) {
+    if (url.pathname.startsWith('/assets/') || CORE_ASSETS.includes(url.pathname)) {
+      e.respondWith(cacheFirst(request, SHELL_CACHE));
+    } else if (url.pathname.startsWith('/mushaf-svg/')) {
+      e.respondWith(cacheFirst(request, PAGES_CACHE));
+    }
+    return;
+  }
+
+  // الخطوط والصوت: نجلبها بوضع CORS صراحةً (الخادمان يدعمانه) حتى نرى حالة الردّ
+  // الحقيقيّة — الردّ «المعتم» (opaque) لا تُعرف حالته فقد يكون خطأً يُخزَّن للأبد.
+  if (FONT_HOSTS.includes(url.hostname)) {
+    e.respondWith(cacheFirst(request, FONTS_CACHE, { mode: 'cors', credentials: 'omit' }));
+    return;
+  }
+  if (url.hostname.endsWith('everyayah.com')) {
+    e.respondWith(cacheFirst(request, AUDIO_CACHE, { mode: 'cors', credentials: 'omit' }));
+  }
 });
