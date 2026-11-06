@@ -31,7 +31,9 @@ import {
   Share2,
   Mic,
   Lightbulb,
-  MoreHorizontal
+  MoreHorizontal,
+  ChevronRight,
+  ChevronDown
 } from 'lucide-react';
 
 import SURAHS_META_FULL from './data/surahs-meta.json';
@@ -473,6 +475,7 @@ export default function App() {
 
   // قائمة إجراءات المقطع (Action Sheet) + عنوان الشريط العلويّ يظهر عند التمرير
   const [menuSection, setMenuSection] = useState(null);
+  const [statusSheet, setStatusSheet] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 36);
@@ -1312,7 +1315,7 @@ export default function App() {
           role="status"
           className={`${
             toast.leaving ? "toast-leave" : "toast-enter"
-          } glass-strong fixed left-1/2 top-[max(12px,env(safe-area-inset-top))] z-[70] flex max-w-[calc(100%-32px)] items-center gap-2 rounded-full px-4 py-2.5 text-[13.5px] font-semibold shadow-[0_10px_30px_-8px_rgba(0,0,0,0.35)]`}
+          } glass-strong fixed left-1/2 top-[max(12px,env(safe-area-inset-top))] z-[70] flex w-max max-w-[calc(100%-32px)] items-center gap-2 rounded-full px-4 py-2.5 text-[13.5px] font-semibold shadow-[0_10px_30px_-8px_rgba(0,0,0,0.35)]`}
         >
           <span className={`h-2 w-2 shrink-0 rounded-full ${toast.type === "error" ? "bg-rose-500" : "bg-emerald-500"}`} />
           <span>{toast.message}</span>
@@ -1324,132 +1327,76 @@ export default function App() {
           ========================================== */}
       {activeScreen === "review" && activeSection ? (
         <div
-          className="w-full flex flex-col overflow-hidden bg-[var(--bg-main)]"
+          className="flex w-full flex-col overflow-hidden bg-[var(--bg-main)]"
           style={{ height: "100dvh", maxHeight: "100dvh" }}
         >
-          {/* ===== شريط التنقّل — Apple Navigation Bar: زجاجيّ خفيف، مضغوطٌ ٤٤px، يضمّ حالة الإتقان ===== */}
-          <header
-            className="relative z-20 flex w-full shrink-0 items-center justify-between gap-1.5 border-b border-[var(--border)] px-2 backdrop-blur-xl"
-            style={{
-              height: 44,
-              backgroundColor: "color-mix(in srgb, var(--bg-card) 82%, transparent)",
-            }}
-          >
-            <button
-              type="button"
-              onClick={() => {
-                stopAudio();
-                setActiveScreen("home");
-              }}
-              className="flex h-8 shrink-0 items-center gap-1 rounded-full bg-[var(--bg-main)] pl-2.5 pr-2 text-[12.5px] font-semibold text-[var(--accent)] transition active:scale-[0.97]"
-            >
-              <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.75} />
-              <span>رجوع</span>
-            </button>
-
-            {/* حالة الإتقان: ثلاث نقاط لونيّة مدمجةٌ بالهيدر (لا إيموجي) */}
-            <div className="flex h-8 shrink-0 items-center gap-0.5 rounded-full bg-[var(--bg-main)] p-1">
-              {[
-                { key: "mastered", dot: "bg-emerald-500", title: "متقن" },
-                { key: "medium", dot: "bg-amber-400", title: "متوسط" },
-                { key: "review", dot: "bg-rose-500", title: "يحتاج مراجعة" },
-              ].map((st) => (
-                <button
-                  key={st.key}
-                  type="button"
-                  onClick={() => handleChangeStatus(activeSection.id, st.key)}
-                  title={st.title}
-                  aria-label={st.title}
-                  aria-pressed={activeSection.status === st.key}
-                  className={`flex h-6 w-6 items-center justify-center rounded-full transition ${
-                    activeSection.status === st.key
-                      ? "bg-[var(--bg-card)] shadow-[0_1px_3px_rgba(0,0,0,0.14)]"
-                      : "opacity-55"
-                  }`}
-                >
-                  <span className={`h-2 w-2 rounded-full ${st.dot}`} />
-                </button>
-              ))}
-            </div>
-
-            <div className="flex shrink-0 items-center gap-1">
-              <button
-                type="button"
-                onClick={() => handleShareSection(activeSection)}
-                aria-label="مشاركة المقطع"
-                title="مشاركة المقطع"
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--bg-main)] text-[var(--accent)] transition active:scale-[0.97]"
-              >
-                <Share2 className="h-3.5 w-3.5" strokeWidth={1.75} />
-              </button>
-
+          {/* شريط علويّ زجاجيّ: رجوع · مستوى الإتقان · مشاركة وثيم */}
+          <header className="glass-bar relative z-20 shrink-0 pt-[env(safe-area-inset-top)]">
+            <div className="flex h-[52px] items-center justify-between gap-2 px-3">
               <button
                 type="button"
                 onClick={() => {
-                  const next = !darkMode;
-                  setDarkMode(next);
-                  try {
-                    localStorage.setItem("mihrab_theme", next ? "dark" : "light");
-                  } catch {}
+                  stopAudio();
+                  setActiveScreen("home");
                 }}
-                aria-label="تبديل مظهر العرض"
-                title="تبديل مظهر العرض"
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--bg-main)] text-[var(--accent)] transition active:scale-[0.97]"
+                className="pressable flex h-9 shrink-0 items-center gap-0.5 rounded-full bg-[var(--fill)] pe-3.5 ps-2 text-[14px] font-semibold text-[var(--accent)]"
               >
-                {darkMode ? (
-                  <Sun className="h-3.5 w-3.5" strokeWidth={1.75} />
-                ) : (
-                  <Moon className="h-3.5 w-3.5" strokeWidth={1.75} />
-                )}
+                <ChevronRight className="h-[18px] w-[18px]" strokeWidth={2.2} />
+                <span>رجوع</span>
               </button>
+
+              <button
+                type="button"
+                onClick={() => setStatusSheet(true)}
+                aria-label="تغيير مستوى الإتقان"
+                className="pressable flex h-9 min-w-0 items-center gap-2 rounded-full bg-[var(--fill)] px-3.5 text-[13px] font-bold"
+              >
+                <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${(STATUS_META[activeSection.status] || STATUS_META.review).dot}`} />
+                <span className="truncate">{(STATUS_META[activeSection.status] || STATUS_META.review).label}</span>
+                <ChevronDown className="label2 h-3.5 w-3.5 shrink-0" />
+              </button>
+
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleShareSection(activeSection)}
+                  aria-label="مشاركة المقطع"
+                  className="icon-btn"
+                >
+                  <Share2 className="h-[17px] w-[17px]" strokeWidth={1.8} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !darkMode;
+                    setDarkMode(next);
+                    try {
+                      localStorage.setItem("mihrab_theme", next ? "dark" : "light");
+                    } catch {}
+                  }}
+                  aria-label="تبديل مظهر العرض"
+                  className="icon-btn"
+                >
+                  {darkMode ? <Sun className="h-[17px] w-[17px]" /> : <Moon className="h-[17px] w-[17px]" />}
+                </button>
+              </div>
             </div>
           </header>
 
-          {/* ===== مبدّل الركعتين — iOS Segmented Control (صفٌّ مستقلٌّ مضغوط) ===== */}
-          <div className="flex w-full shrink-0 items-center px-2 py-1">
-            <div
-              role="tablist"
-              aria-label="تبديل الركعة"
-              className="relative flex h-8 w-full items-center rounded-[11px] p-1"
-              style={{ backgroundColor: "color-mix(in srgb, var(--accent) 9%, var(--bg-main))" }}
-            >
-              {/* المؤشّر المنزلق — يتحرّك بانسيابٍ بدل تبديل ألوان الزوجين */}
-              <span
-                aria-hidden
-                className="absolute top-1 bottom-1 w-[calc(50%-4px)] rounded-[8px] bg-[var(--bg-card)] transition-all duration-300 ease-out"
-                style={{
-                  insetInlineStart: focusedRaka === 1 ? "4px" : "50%",
-                  boxShadow: "0 2px 8px rgba(0,0,0,0.08)",
-                }}
-              />
-              {[
-                { num: 1, label: "الأولى", data: activeSection.raka1 },
-                { num: 2, label: "الثانية", data: activeSection.raka2 },
-              ].map((seg) => {
-                const isActive = focusedRaka === seg.num;
-                return (
-                  <button
-                    key={seg.num}
-                    type="button"
-                    role="tab"
-                    aria-selected={isActive}
-                    onClick={() => setFocusedRaka(seg.num)}
-                    className={`relative z-10 flex h-full flex-1 items-center justify-center gap-1 rounded-[8px] text-[11.5px] transition-colors duration-200 ${
-                      isActive
-                        ? "font-semibold text-[var(--text-quran)]"
-                        : "font-medium text-[var(--text-quran)]/55"
-                    }`}
-                  >
-                    <span>{seg.label}</span>
-                    <span className="opacity-60" aria-hidden>·</span>
-                    <span className="truncate">{getSurahName(seg.data.surah)}</span>
-                  </button>
-                );
-              })}
-            </div>
+          {/* مبدّل الركعتين */}
+          <div className="shrink-0 px-3 pb-1 pt-2.5">
+            <Segmented
+              ariaLabel="تبديل الركعة"
+              value={focusedRaka}
+              onChange={setFocusedRaka}
+              options={[
+                { id: 1, label: getSurahName(activeSection.raka1.surah), badge: toArabicDigits(1) },
+                { id: 2, label: getSurahName(activeSection.raka2.surah), badge: toArabicDigits(2) },
+              ]}
+            />
           </div>
 
-          {/* ===== صفحة المصحف الحقيقيّة — عرضٌ حافّةً-إلى-حافّة، بلا بطاقةٍ أو إطار ===== */}
+          {/* صفحة المصحف الحقيقيّة — حافّةً إلى حافّة */}
           <main className="flex min-h-0 flex-1 flex-col overflow-hidden px-1">
             {[
               { num: 1, data: activeSection.raka1 },
@@ -1457,37 +1404,24 @@ export default function App() {
             ]
               .filter((r) => r.num === focusedRaka)
               .map((raka) => {
-                const isRakaPlaying =
-                  playingState.isPlaying &&
-                  playingState.raka === raka.num &&
-                  playingState.mode === "raka";
-                const ayahCount = Math.max(1, raka.data.endAyah - raka.data.startAyah + 1);
                 const playingAyah =
-                  playingState.isPlaying && playingState.raka === raka.num
-                    ? playingState.ayah
-                    : null;
-
+                  playingState.isPlaying && playingState.raka === raka.num ? playingState.ayah : null;
                 return (
                   <div key={raka.num} className="flex min-h-0 flex-1 flex-col overflow-hidden">
-                    {/* شريط معلومات نحيفٌ ٢٨px فقط: السورة والآيات والوقت — بلا أزرار تحكّمٍ
-                        (الاستماع والقارئ انتقلا للشريط السفليّ ليوفّرا مساحةً لصفحة المصحف) */}
-                    <div className="flex h-7 shrink-0 items-center gap-1.5 px-1.5">
-                      <p className="min-w-0 flex-1 truncate text-[12px] font-semibold leading-tight">
+                    <div className="flex h-8 shrink-0 items-center gap-2 px-2">
+                      <p className="min-w-0 flex-1 truncate text-[13px] font-bold">
                         سورة {getSurahName(raka.data.surah)}
-                        <span className="mx-1 font-normal opacity-45">·</span>
-                        <span className="font-medium opacity-60">
+                        <span className="label2 mx-1.5 font-normal">·</span>
+                        <span className="label2 font-semibold tabular-nums">
                           {toArabicDigits(raka.data.startAyah)}–{toArabicDigits(raka.data.endAyah)}
                         </span>
                       </p>
-                      <span className="flex shrink-0 items-center gap-1 rounded-full bg-[var(--bg-main)] px-2 py-0.5 text-[10px] font-semibold opacity-70">
-                        <Clock className="h-2.5 w-2.5" strokeWidth={1.75} />
-                        <span className="whitespace-nowrap">
-                          ~{toArabicDigits(raka.data.estMinutes || 1)} د
-                        </span>
+                      <span className="chip">
+                        <Clock className="h-3 w-3" strokeWidth={1.9} />
+                        ~{toArabicDigits(raka.data.estMinutes || 1)} د
                       </span>
                     </div>
 
-                    {/* صفحة المصحف SVG مع تعتيم ما خارج المقطع — تملأ كل الارتفاع المتبقّي */}
                     <SectionMushaf
                       surah={raka.data.surah}
                       startAyah={raka.data.startAyah}
@@ -1502,105 +1436,24 @@ export default function App() {
               })}
           </main>
 
-          {/* ===== تنبيه الوقف/المتشابهات (إن وُجد) + الزرّ الرئيسيّ — مدمجان أسفل الشاشة ===== */}
-          <footer className="w-full shrink-0 px-2 pt-1 pb-2">
-            {(() => {
-              const currentRaka = focusedRaka === 1 ? activeSection.raka1 : activeSection.raka2;
-              if (!currentRaka?.notes) return null;
-              return (
-                <div
-                  className="mb-1.5 flex items-start gap-2 rounded-[12px] border px-2.5 py-1.5"
-                  style={{
-                    backgroundColor: "color-mix(in srgb, var(--accent) 7%, transparent)",
-                    borderColor: "color-mix(in srgb, var(--accent) 16%, transparent)",
-                  }}
-                >
-                  <Lightbulb
-                    className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent)]"
-                    strokeWidth={1.75}
-                  />
-                  <p className="text-[11.5px] font-medium leading-snug opacity-90">
-                    {currentRaka.notes}
-                  </p>
-                </div>
-              );
-            })()}
+          {/* لوحةٌ زجاجيّةٌ سفليّة: الملاحظة، المشغّل، وأزرار الإجراء */}
+          <footer className="shrink-0 px-2 pb-[max(10px,env(safe-area-inset-bottom))] pt-1">
+            <div className="glass-strong flex flex-col gap-2 rounded-[26px] p-2.5 shadow-[0_14px_40px_-14px_rgba(40,20,5,0.35)]">
+              {(() => {
+                const currentRaka = focusedRaka === 1 ? activeSection.raka1 : activeSection.raka2;
+                // أثناء التشغيل يُخفى التنبيه ليبقى لصفحة المصحف أكبر ارتفاعٍ ممكن.
+                const playerOpen = playingState.mode === "raka" && playingState.raka === focusedRaka;
+                if (!currentRaka?.notes || playerOpen) return null;
+                return (
+                  <div className="flex items-start gap-2 rounded-2xl bg-[var(--fill)] px-3 py-2">
+                    <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]" strokeWidth={1.8} />
+                    <p className="line-clamp-3 text-[12.5px] font-medium leading-snug">{currentRaka.notes}</p>
+                  </div>
+                );
+              })()}
 
-            {/* صفّ الإجراءات السفليّ: اعتماد مقطع اليوم (عريض) + اختيار القارئ + استماع —
-                نُقلا هنا من الشريط العلويّ فوق الآيات لتفريغ أقصى مساحةٍ ممكنةٍ لصفحة المصحف. */}
-            <div className="flex w-full items-stretch gap-2">
-              <button
-                type="button"
-                onClick={() => handleToggleTodayPick(activeSection)}
-                className={`flex flex-1 items-center justify-center gap-2 rounded-[14px] text-[14px] font-semibold transition active:scale-[0.98] ${
-                  activeSection.todayPickDate === getTodayISO()
-                    ? "bg-emerald-600 text-white"
-                    : "bg-[var(--accent)] text-[var(--on-accent)]"
-                }`}
-                style={{ height: 52 }}
-              >
-                <CheckCircle2 className="h-5 w-5 shrink-0" strokeWidth={1.75} />
-                <span className="truncate text-center">
-                  {activeSection.todayPickDate === getTodayISO()
-                    ? "تمّ اعتماد مقطع اليوم"
-                    : `اعتماد مقطع اليوم (صلاة ${getPrayerLabel(activeSection.prayer)})`}
-                </span>
-              </button>
-
-              {/* اختيار القارئ: أيقونة نظيفة فوق قائمةٍ أصليّة مخفيّة (لا إيموجي) */}
-              <div
-                className="relative flex shrink-0 items-center justify-center rounded-full bg-[var(--bg-main)] text-[var(--accent)]"
-                style={{ height: 52, width: 52 }}
-              >
-                <Mic className="h-4.5 w-4.5" strokeWidth={1.75} />
-                <select
-                  aria-label="اختيار القارئ"
-                  value={reciter}
-                  onChange={(e) => {
-                    setReciter(e.target.value);
-                    try {
-                      localStorage.setItem("mihrab_reciter", e.target.value);
-                    } catch {}
-                    stopAudio();
-                  }}
-                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                >
-                  {RECITERS.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* استماع للركعة المعروضة حاليّاً — يفتح مشغّل «الآن يُشغَّل» العائم */}
-              <button
-                type="button"
-                onClick={() => {
-                  const currentRakaData = focusedRaka === 1 ? activeSection.raka1 : activeSection.raka2;
-                  playFullRaka(focusedRaka, currentRakaData);
-                }}
-                className={`flex shrink-0 items-center justify-center rounded-full transition active:scale-[0.97] ${
-                  playingState.isPlaying && playingState.raka === focusedRaka
-                    ? "bg-rose-500/15 text-rose-600 dark:text-rose-400"
-                    : "bg-[var(--accent)] text-[var(--on-accent)]"
-                }`}
-                style={{ height: 52, width: 52 }}
-                aria-label="استماع"
-              >
-                {playingState.isPlaying && playingState.raka === focusedRaka ? (
-                  <Pause className="h-4.5 w-4.5" strokeWidth={2} />
-                ) : (
-                  <Play className="h-4.5 w-4.5" strokeWidth={2} />
-                )}
-              </button>
-            </div>
-          </footer>
-
-          {/* مشغّل «الآن يُشغَّل» العائم — يبقى ظاهراً طالما هناك جلسةٌ نشطةٌ لهذي الركعة،
-              سواءٌ كانت تُشغَّل الآن أو مُوقَفةً مؤقّتاً (زرّ الإيقاف لا يُغلق النافذة؛
-              الإغلاق الحقيقيّ عبر زرّ ✕ فقط الذي يستدعي stopAudio). */}
-          <NowPlayingBar
+              <NowPlayingBar
+              inline
             visible={playingState.mode === "raka" && playingState.raka === focusedRaka}
             title={`سورة ${getSurahName(playingState.surah)} · آية ${toArabicDigits(playingState.ayah || 1)}`}
             reciterName={currentReciter.name}
@@ -1632,6 +1485,98 @@ export default function App() {
             onToggleRepeat={toggleRepeatOne}
             onClose={stopAudio}
           />
+
+              <div className="flex items-stretch gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleToggleTodayPick(activeSection)}
+                  className={`pressable flex h-[52px] min-w-0 flex-1 items-center justify-center gap-2 rounded-2xl px-3 text-[14.5px] font-bold ${
+                    activeSection.todayPickDate === getTodayISO()
+                      ? "bg-emerald-600 text-white"
+                      : "bg-[var(--accent)] text-[var(--on-accent)]"
+                  }`}
+                >
+                  <CheckCircle2 className="h-5 w-5 shrink-0" strokeWidth={1.9} />
+                  <span className="flex min-w-0 flex-col items-start leading-tight">
+                    <span className="max-w-full truncate">
+                      {activeSection.todayPickDate === getTodayISO() ? "تمّ اعتماد مقطع اليوم" : "اعتماد مقطع اليوم"}
+                    </span>
+                    <span className="text-[11px] font-semibold opacity-75">
+                      صلاة {getPrayerLabel(activeSection.prayer)}
+                    </span>
+                  </span>
+                </button>
+
+                <div className="relative flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-2xl bg-[var(--fill)] text-[var(--accent)]">
+                  <Mic className="h-5 w-5" strokeWidth={1.8} />
+                  <select
+                  aria-label="اختيار القارئ"
+                  value={reciter}
+                  onChange={(e) => {
+                    setReciter(e.target.value);
+                    try {
+                      localStorage.setItem("mihrab_reciter", e.target.value);
+                    } catch {}
+                    stopAudio();
+                  }}
+                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                >
+                  {RECITERS.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name}
+                    </option>
+                  ))}
+                </select>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const currentRakaData = focusedRaka === 1 ? activeSection.raka1 : activeSection.raka2;
+                    playFullRaka(focusedRaka, currentRakaData);
+                  }}
+                  aria-label="استماع"
+                  className={`pressable flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-2xl ${
+                    playingState.isPlaying && playingState.raka === focusedRaka
+                      ? "bg-[var(--fill-strong)] text-[var(--accent)]"
+                      : "bg-[var(--fill)] text-[var(--accent)]"
+                  }`}
+                >
+                  {playingState.isPlaying && playingState.raka === focusedRaka ? (
+                    <Pause className="h-5 w-5" strokeWidth={2} />
+                  ) : (
+                    <Play className="h-5 w-5" strokeWidth={2} />
+                  )}
+                </button>
+              </div>
+            </div>
+          </footer>
+
+          {statusSheet && (
+            <Sheet title="مستوى الإتقان" onClose={() => setStatusSheet(false)}>
+              <div className="card overflow-hidden">
+                {Object.entries(STATUS_META).map(([id, m], i) => (
+                  <React.Fragment key={id}>
+                    {i > 0 && <div className="hairline ms-12" />}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleChangeStatus(activeSection.id, id);
+                        setStatusSheet(false);
+                      }}
+                      className="pressable flex h-[54px] w-full items-center gap-3 px-4 text-right text-[16px] font-semibold"
+                    >
+                      <span className={`h-3 w-3 rounded-full ${m.dot}`} />
+                      <span className="flex-1">{m.label}</span>
+                      {activeSection.status === id && (
+                        <Check className="h-5 w-5 text-[var(--accent)]" strokeWidth={2.4} />
+                      )}
+                    </button>
+                  </React.Fragment>
+                ))}
+              </div>
+            </Sheet>
+          )}
         </div>
       ) : (
         <>

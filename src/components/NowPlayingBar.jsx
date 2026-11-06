@@ -1,8 +1,9 @@
 // src/components/NowPlayingBar.jsx
-// شريط تحكّمٍ عائمٌ بأسلوب iOS (Now Playing) — موحَّدٌ بين «صفحة المقطع» و«المصحف الكامل»:
+// مشغّل «الآن يُشغَّل» بأسلوب Apple — موحَّدٌ بين «صفحة المقطع» و«المصحف الكامل»:
 // تقديم/تأخير بالآية، تشغيل/إيقاف، تكرار، واسم القارئ (نقرةٌ تفتح قائمة تبديله).
+// inline: يندمج داخل لوحةٍ أخرى (شاشة المراجعة) بدل أن يطفو فوق الشاشة (المصحف الكامل).
 import React, { useState } from 'react';
-import { Pause, Play, Repeat, SkipBack, SkipForward, X } from 'lucide-react';
+import { Check, Pause, Play, Repeat, SkipBack, SkipForward, X } from 'lucide-react';
 
 export default function NowPlayingBar({
   visible,
@@ -21,77 +22,65 @@ export default function NowPlayingBar({
   repeatOne,
   onToggleRepeat,
   onClose,
+  inline = false,
 }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   if (!visible) return null;
 
-  return (
+  const ghostBtn =
+    'flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--accent)] transition active:scale-[0.9] disabled:opacity-30';
+
+  const panel = (
     <div
-      className="fixed inset-x-0 bottom-0 z-40 flex justify-center px-1.5 pb-[max(10px,env(safe-area-inset-bottom))]"
-      style={{ pointerEvents: 'none' }}
+      className={`pointer-events-auto flex w-full items-center gap-1.5 px-2.5 py-2 ${
+        inline
+          ? 'rise-in rounded-2xl bg-[var(--fill)]'
+          : 'glass-strong max-w-lg rounded-[24px] shadow-[0_14px_40px_-12px_rgba(40,20,5,0.4)]'
+      }`}
     >
-      <div
-        className="pointer-events-auto flex w-full max-w-lg items-center gap-2 rounded-[18px] px-3 py-2 backdrop-blur-2xl"
-        style={{
-          backgroundColor: 'color-mix(in srgb, var(--bg-card) 68%, transparent)',
-          boxShadow: '0 8px 28px -6px rgba(0,0,0,0.28), 0 0 0 1px var(--glass-border, var(--border))',
-        }}
+      <button type="button" onClick={onPrev} disabled={!canPrev} aria-label="الآية السابقة" className={ghostBtn}>
+        <SkipBack className="h-[17px] w-[17px]" strokeWidth={1.9} fill="currentColor" />
+      </button>
+
+      <button
+        type="button"
+        onClick={onTogglePlay}
+        aria-label={isPlaying ? 'إيقافٌ مؤقّت' : 'تشغيل'}
+        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)] transition active:scale-[0.92]"
       >
+        {isPlaying ? (
+          <Pause className="h-5 w-5" strokeWidth={2} fill="currentColor" />
+        ) : (
+          <Play className="h-5 w-5" strokeWidth={2} fill="currentColor" />
+        )}
+      </button>
+
+      <button type="button" onClick={onNext} disabled={!canNext} aria-label="الآية التالية" className={ghostBtn}>
+        <SkipForward className="h-[17px] w-[17px]" strokeWidth={1.9} fill="currentColor" />
+      </button>
+
+      <div className="relative mx-1 min-w-0 flex-1">
         <button
           type="button"
-          onClick={onPrev}
-          disabled={!canPrev}
-          aria-label="الآية السابقة"
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--accent)] transition active:scale-[0.92] disabled:opacity-30"
+          onClick={() => setPickerOpen((v) => !v)}
+          aria-expanded={pickerOpen}
+          className="flex w-full min-w-0 flex-col items-start text-right"
         >
-          <SkipBack className="h-4 w-4" strokeWidth={1.9} />
+          <span className="w-full truncate text-[13px] font-bold leading-tight">{title}</span>
+          <span className="w-full truncate text-[11px] font-semibold leading-tight text-[var(--accent)]">
+            {reciterName} {subtitle ? `· ${subtitle}` : ''}
+          </span>
         </button>
 
-        <button
-          type="button"
-          onClick={onTogglePlay}
-          aria-label={isPlaying ? 'إيقافٌ مؤقّت' : 'تشغيل'}
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)] transition active:scale-[0.93]"
-        >
-          {isPlaying ? (
-            <Pause className="h-4.5 w-4.5" strokeWidth={2} />
-          ) : (
-            <Play className="h-4.5 w-4.5" strokeWidth={2} />
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={onNext}
-          disabled={!canNext}
-          aria-label="الآية التالية"
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--accent)] transition active:scale-[0.92] disabled:opacity-30"
-        >
-          <SkipForward className="h-4 w-4" strokeWidth={1.9} />
-        </button>
-
-        <div className="relative mx-1 min-w-0 flex-1">
-          <button
-            type="button"
-            onClick={() => setPickerOpen((v) => !v)}
-            className="flex w-full min-w-0 flex-col items-start text-right"
-          >
-            <span className="w-full truncate text-[12.5px] font-semibold leading-tight">
-              {title}
-            </span>
-            <span className="w-full truncate text-[10.5px] font-medium leading-tight text-[var(--accent)]">
-              {reciterName} {subtitle ? `· ${subtitle}` : ''}
-            </span>
-          </button>
-
-          {pickerOpen && (
-            <div
-              className="absolute bottom-full right-0 z-10 mb-2 max-h-56 w-56 overflow-y-auto rounded-2xl p-1.5"
-              style={{
-                backgroundColor: 'var(--bg-card)',
-                boxShadow: '0 10px 30px -6px rgba(0,0,0,0.3), 0 0 0 1px var(--border)',
-              }}
-            >
+        {pickerOpen && (
+          <>
+            <button
+              type="button"
+              aria-label="إغلاق قائمة القرّاء"
+              className="fixed inset-0 z-10 cursor-default"
+              onClick={() => setPickerOpen(false)}
+            />
+            <div className="dialog-panel glass-strong absolute bottom-full right-0 z-20 mb-2 max-h-64 w-60 overflow-y-auto rounded-2xl p-1.5 shadow-[0_16px_40px_-10px_rgba(0,0,0,0.4)]">
               {reciters.map((r) => (
                 <button
                   key={r.id}
@@ -100,38 +89,49 @@ export default function NowPlayingBar({
                     onPickReciter(r.id);
                     setPickerOpen(false);
                   }}
-                  className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-[12.5px] font-medium transition ${
-                    r.id === currentReciterId ? 'bg-[var(--accent)]/15 text-[var(--accent)]' : ''
-                  }`}
+                  className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-right text-[13.5px] font-semibold transition active:bg-[var(--fill)]"
                 >
-                  {r.name}
+                  <span>{r.name}</span>
+                  {r.id === currentReciterId && (
+                    <Check className="h-4 w-4 shrink-0 text-[var(--accent)]" strokeWidth={2.6} />
+                  )}
                 </button>
               ))}
             </div>
-          )}
-        </div>
-
-        <button
-          type="button"
-          onClick={onToggleRepeat}
-          aria-label="تكرار الآية"
-          aria-pressed={repeatOne}
-          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition active:scale-[0.92] ${
-            repeatOne ? 'bg-[var(--accent)]/15 text-[var(--accent)]' : 'text-[var(--text-quran)]/50'
-          }`}
-        >
-          <Repeat className="h-3.5 w-3.5" strokeWidth={1.9} />
-        </button>
-
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="إغلاق المشغّل"
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--text-quran)]/50 transition active:scale-[0.92]"
-        >
-          <X className="h-3.5 w-3.5" strokeWidth={1.9} />
-        </button>
+          </>
+        )}
       </div>
+
+      <button
+        type="button"
+        onClick={onToggleRepeat}
+        aria-label="تكرار الآية"
+        aria-pressed={repeatOne}
+        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition active:scale-[0.9] ${
+          repeatOne ? 'bg-[var(--fill-strong)] text-[var(--accent)]' : 'label2'
+        }`}
+      >
+        <Repeat className="h-4 w-4" strokeWidth={1.9} />
+      </button>
+
+      <button
+        type="button"
+        onClick={onClose}
+        aria-label="إغلاق المشغّل"
+        className="label2 flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition active:scale-[0.9]"
+      >
+        <X className="h-4 w-4" strokeWidth={2} />
+      </button>
+    </div>
+  );
+
+  if (inline) return panel;
+
+  return (
+    <div
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-2 pb-[max(12px,env(safe-area-inset-bottom))]"
+    >
+      {panel}
     </div>
   );
 }
