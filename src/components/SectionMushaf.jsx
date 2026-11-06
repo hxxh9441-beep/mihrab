@@ -173,11 +173,10 @@ export default function SectionMushaf({ surah, startAyah, endAyah, onAyahTap, pl
     const dx = dragRef.current.dx;
     const w = trackRef.current?.clientWidth || 1;
     const threshold = w * 0.18;
-    // تصفّح المصحف العربي: سحبٌ لليسار (dx < 0، كقلب صفحةٍ حقيقيّةٍ من اليمين لليسار)
-    // ⇒ الصفحة التالية (الآية الأحدث). سحبٌ لليمين (dx > 0) ⇒ الصفحة السابقة.
-    // (عُكست هنا بناءً على ملاحظة أنّ الاتجاه السابق كان معكوساً عن تصفّح المصحف الحقيقيّ.)
-    if (dx < -threshold && index < pages.length - 1) setIndex(index + 1);
-    else if (dx > threshold && index > 0) setIndex(index - 1);
+    // المصحف مجلَّدٌ من اليمين: الصفحة الأولى يميناً والتالية على يسارها. فسحبُ الصفحة
+    // لليمين (dx > 0) يكشف التالية، وسحبها لليسار (dx < 0) يرجع للسابقة — كقلب المصحف الورقيّ.
+    if (dx > threshold && index < pages.length - 1) setIndex(index + 1);
+    else if (dx < -threshold && index > 0) setIndex(index - 1);
     dragRef.current = { active: false, startX: 0, dx: 0 };
     setDragging(false);
     setDragDx(0);
@@ -202,8 +201,9 @@ export default function SectionMushaf({ surah, startAyah, endAyah, onAyahTap, pl
     );
   }
 
-  // معكوسٌ لأنّ المسار بصريّاً RTL: الصفحة ٠ على اليمين، فنزيحها بموجب index لليسار.
-  const baseOffsetPercent = -index * 100;
+  // الشرائح مرتَّبةٌ عكسيّاً (الصفحة ٠ في أقصى اليمين)، فالصفحة index تبعد عن الحافّة اليمنى
+  // بـ(n-1-index) شريحةً: نزيح المسار بقدرها، ويكبر الإزاحة (إلى اليمين) كلّما تقدّمنا.
+  const baseOffsetPercent = -(pages.length - 1 - index) * 100;
   const dragOffsetPercent = trackRef.current?.clientWidth
     ? (dragDx / trackRef.current.clientWidth) * 100
     : 0;
@@ -236,7 +236,7 @@ export default function SectionMushaf({ surah, startAyah, endAyah, onAyahTap, pl
             transition: dragging ? 'none' : 'transform 0.32s cubic-bezier(0.25,0.46,0.45,0.94)',
           }}
         >
-          {pages.map((p) => (
+          {[...pages].reverse().map((p) => (
             // كل شريحةٍ عرضها = ١/عدد الصفحات بالضبط من عرض المسار (لا ١٠٠٪ كاملة) —
             // هذا هو إصلاح علّة "الصفحة الثانية فارغة": عرضٌ خاطئ (١٠٠٪) كان يجعل كل
             // شريحةٍ بعرض المسار الكامل (= عرض الشاشة × عدد الصفحات)، فيقع المحتوى

@@ -810,6 +810,15 @@ export default function MushafPage({ onClose }) {
 
   const page = data ? (data.pages[pageNum - 1] ?? null) : null;
 
+  // اتّجاه التقليب لحركة الانتقال: التالية تدخل من اليسار (المصحف مجلَّدٌ من اليمين)
+  // والسابقة من اليمين. مرجعٌ يُحدَّث أثناء العرض ليكون جاهزاً مع أوّل رسمٍ للصفحة الجديدة.
+  const prevPageRef = useRef(pageNum);
+  const flipDirRef = useRef('next');
+  if (prevPageRef.current !== pageNum) {
+    flipDirRef.current = pageNum > prevPageRef.current ? 'next' : 'prev';
+    prevPageRef.current = pageNum;
+  }
+
   const goPrev = useCallback(() => setPageNum((p) => Math.max(1, p - 1)), []);
   const goNext = useCallback(() => setPageNum((p) => Math.min(TOTAL_PAGES, p + 1)), []);
 
@@ -1124,13 +1133,20 @@ export default function MushafPage({ onClose }) {
                 }
               >
                 {useSvgPage ? (
-                  <MushafSvgPage
-                    pageNum={pageNum}
-                    onFailed={handleSvgFailed}
-                    nowPlayingKey={nowPlaying ? `${nowPlaying.surah}:${nowPlaying.ayah}` : null}
-                    onPlay={playAyahAt}
-                    onAyahsDiscovered={setPageAyahList}
-                  />
+                  <div
+                    key={pageNum}
+                    className={`flex min-h-0 w-full flex-1 ${
+                      flipDirRef.current === 'next' ? 'page-flip-next' : 'page-flip-prev'
+                    }`}
+                  >
+                    <MushafSvgPage
+                      pageNum={pageNum}
+                      onFailed={handleSvgFailed}
+                      nowPlayingKey={nowPlaying ? `${nowPlaying.surah}:${nowPlaying.ayah}` : null}
+                      onPlay={playAyahAt}
+                      onAyahsDiscovered={setPageAyahList}
+                    />
+                  </div>
                 ) : (
                 rows.map((row, li) => {
                   if (row.kind === 'band') {

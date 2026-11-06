@@ -228,3 +228,18 @@ body,
 }
 .no-scrollbar { scrollbar-width: none; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
+
+/* تقليب صفحات المصحف: انزلاقٌ قصيرٌ مع تلاشٍ — التالية من اليسار والسابقة من اليمين. */
+@keyframes pageFlipNext {
+  from { opacity: 0; transform: translateX(-26px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes pageFlipPrev {
+  from { opacity: 0; transform: translateX(26px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+.page-flip-next { animation: pageFlipNext 0.3s var(--ease-apple) both; }
+.page-flip-prev { animation: pageFlipPrev 0.3s var(--ease-apple) both; }
+@media (prefers-reduced-motion: reduce) {
+  .page-flip-next, .page-flip-prev { animation: none; }
+}

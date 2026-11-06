@@ -1172,6 +1172,68 @@ export default function App() {
     showToast("تم استيراد بيانات المحراب بنجاح!");
   };
 
+  // ===== إدارة البيانات =====
+  const [confirmWipe, setConfirmWipe] = useState(false);
+  const [cacheUsage, setCacheUsage] = useState(null); // بايت، أو null إن لم يُدعَم
+
+  // حجم الملفّات المخزّنة (الصوت وصفحات المصحف) — يُحدَّث عند فتح الإعدادات وبعد المسح.
+  const refreshCacheUsage = useCallback(async () => {
+    try {
+      if (!("caches" in window)) return setCacheUsage(null);
+      let total = 0;
+      for (const name of await caches.keys()) {
+        if (!/^mihrab-(pages|audio)/.test(name)) continue;
+        const cache = await caches.open(name);
+        for (const req of await cache.keys()) {
+          const res = await cache.match(req);
+          if (res) total += (await res.clone().blob()).size;
+        }
+      }
+      setCacheUsage(total);
+    } catch {
+      setCacheUsage(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeScreen === "settings") refreshCacheUsage();
+  }, [activeScreen, refreshCacheUsage]);
+
+  const handleClearCaches = async () => {
+    try {
+      for (const name of await caches.keys()) {
+        if (/^mihrab-(pages|audio)/.test(name)) await caches.delete(name);
+      }
+      showToast("تم مسح الملفات المخزّنة — تُحمَّل من جديد عند الحاجة");
+    } catch {
+      showToast("تعذّر مسح الملفات المخزّنة", "error");
+    }
+    refreshCacheUsage();
+  };
+
+  // حذف كل بيانات المستخدم: المقاطع والسجل والإعدادات. علامة «أُضيفت الأمثلة» تبقى حتى لا
+  // تعود المقاطع التجريبيّة — يبدأ التطبيق فارغاً.
+  const wipeAllData = async () => {
+    stopAudio();
+    try {
+      Object.keys(localStorage)
+        .filter((k) => k.startsWith("mihrab") && k !== SEEDED_KEY)
+        .forEach((k) => localStorage.removeItem(k));
+    } catch {}
+    await persistAll([], []);
+    setSections([]);
+    setHistory([]);
+    setActiveSectionId(null);
+    setDarkMode(false);
+    setReciter(DEFAULT_RECITER_ID);
+    setSelectedPrayer("maghrib");
+    setStatusFilter("all");
+    setShowMushaf(false);
+    setConfirmWipe(false);
+    setActiveScreen("home");
+    showToast("تم حذف جميع البيانات");
+  };
+
   // دوال مساعدة للعرض
   const getPrayerLabel = (prayerKey) => {
     if (prayerKey === "maghrib") return "المغرب";
@@ -1949,6 +2011,30 @@ export default function App() {
                     />
                   ))}
                 </SettingsGroup>
+
+                <SettingsGroup
+                  title="إدارة البيانات"
+                  footer="حذف البيانات يمسح مقاطعك وسجلّ تلاواتك وإعداداتك من هذا الجهاز فقط. يُنصح بتصدير نسخةٍ احتياطيّةٍ قبله."
+                >
+                  <SettingsRow
+                    as="button"
+                    icon={Database}
+                    tint="#8A5A2B"
+                    title="مسح الملفات المخزّنة مؤقتاً"
+                    desc="التلاوات الصوتيّة وصفحات المصحف المحفوظة للعمل بلا إنترنت. تُحمَّل من جديد عند الحاجة."
+                    value={cacheUsage == null ? undefined : formatBytes(cacheUsage)}
+                    onClick={handleClearCaches}
+                  />
+                  <SettingsRow
+                    as="button"
+                    icon={Trash2}
+                    tint="#D14343"
+                    title="حذف جميع بياناتي"
+                    desc="المقاطع والسجل والإعدادات. لا يمكن التراجع."
+                    danger
+                    onClick={() => setConfirmWipe(true)}
+                  />
+                </SettingsGroup>
               </div>
             )}
           </div>
@@ -2073,6 +2159,22 @@ export default function App() {
         </AlertDialog>
       )}
 
+      {/* تأكيد حذف كل البيانات */}
+      {confirmWipe && (
+        <AlertDialog
+          title="حذف جميع البيانات؟"
+          onClose={() => setConfirmWipe(false)}
+          actions={[
+            { label: "تصدير نسخة احتياطية أولاً", onClick: handleExportBackup },
+            { label: "حذف كل شيء نهائياً", danger: true, bold: true, onClick: wipeAllData },
+            { label: "إلغاء", onClick: () => setConfirmWipe(false) },
+          ]}
+        >
+          سيُحذف {toArabicDigits(sections.length)} مقطعاً و{toArabicDigits(history.length)} تلاوة من السجل،
+          مع الإعدادات (المظهر والقارئ وآخر صفحة قرأتها) من هذا الجهاز. لا يمكن التراجع عن ذلك.
+        </AlertDialog>
+      )}
+
       {/* تأكيد الاستيراد — يستبدل كل البيانات الحاليّة */}
       {pendingImport && (
         <AlertDialog
@@ -2103,6 +2205,15 @@ export default function App() {
       {showMushaf && <MushafPage onClose={() => setShowMushaf(false)} />}
     </div>
   );
+}
+
+/** حجمٌ مقروءٌ بالعربيّة: ٤٫٢ ميغابايت. */
+function formatBytes(n) {
+  if (!n) return "٠ ب";
+  const units = ["بايت", "ك.ب", "م.ب", "ج.ب"];
+  const i = Math.min(units.length - 1, Math.floor(Math.log(n) / Math.log(1024)));
+  const v = n / Math.pow(1024, i);
+  return `${toArabicDigits(v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1))} ${units[i]}`;
 }
 
 // ==========================================
@@ -2285,7 +2396,7 @@ function SettingsGroup({ title, footer, children }) {
   );
 }
 
-function SettingsRow({ as = "div", icon: Icon, tint, title, desc, value, valueTone, selected, onClick, children }) {
+function SettingsRow({ as = "div", icon: Icon, tint, title, desc, value, valueTone, selected, danger, onClick, children }) {
   const Tag = as;
   const interactive = as !== "div";
   return (
@@ -2301,7 +2412,7 @@ function SettingsRow({ as = "div", icon: Icon, tint, title, desc, value, valueTo
         <Icon className="h-[18px] w-[18px]" strokeWidth={1.8} />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block text-[15.5px] font-semibold">{title}</span>
+        <span className={`block text-[15.5px] font-semibold ${danger ? "text-rose-600" : ""}`}>{title}</span>
         {desc && <span className="label2 mt-0.5 block text-[12px] leading-snug">{desc}</span>}
       </span>
       {value && (
