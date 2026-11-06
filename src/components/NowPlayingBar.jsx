@@ -51,7 +51,7 @@ export default function NowPlayingBar({
           type="button"
           onClick={onTogglePlay}
           aria-label={isPlaying ? 'إيقافٌ مؤقّت' : 'تشغيل'}
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-white transition active:scale-[0.93]"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)] transition active:scale-[0.93]"
         >
           {isPlaying ? (
             <Pause className="h-4.5 w-4.5" strokeWidth={2} />

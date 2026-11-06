@@ -1289,7 +1289,7 @@ export default function MushafPage({ onClose }) {
                   type="button"
                   onClick={() => jumpTo(Number(jumpVal))}
                   disabled={!jumpVal}
-                  className="shrink-0 rounded-xl bg-[var(--accent)] px-3 py-2 text-sm font-extrabold text-white disabled:opacity-40"
+                  className="shrink-0 rounded-xl bg-[var(--accent)] px-3 py-2 text-sm font-extrabold text-[var(--on-accent)] disabled:opacity-40"
                 >
                   انتقل
                 </button>
@@ -1321,7 +1321,7 @@ export default function MushafPage({ onClose }) {
                           <span className="flex items-center gap-1.5">
                             <span className="truncate text-sm font-extrabold">سورة {s.name}</span>
                             {active && (
-                              <span className="shrink-0 rounded-full bg-[var(--accent)] px-1.5 py-0.5 text-[10px] font-extrabold text-white">
+                              <span className="shrink-0 rounded-full bg-[var(--accent)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--on-accent)]">
                                 الحالية
                               </span>
                             )}

@@ -30,7 +30,8 @@ import {
   Headphones,
   Share2,
   Mic,
-  Lightbulb
+  Lightbulb,
+  MoreHorizontal
 } from 'lucide-react';
 
 import SURAHS_META_FULL from './data/surahs-meta.json';
@@ -454,7 +455,7 @@ export default function App() {
   const keepAwakeIntervalRef = useRef(null);
 
   // استدامة التخزين (Persistent Storage)
-  const [storagePersisted, setStoragePersisted] = useState(true);
+  const [storagePersisted, setStoragePersisted] = useState(null); // null = لم يُحسَم بعد
 
   // نافذة إضافة / تعديل مقطع
   const [showAddModal, setShowAddModal] = useState(false);
@@ -469,6 +470,16 @@ export default function App() {
   const [toast, setToast] = useState(null);
   const toastLeaveTimerRef = useRef(null);
   const toastRemoveTimerRef = useRef(null);
+
+  // قائمة إجراءات المقطع (Action Sheet) + عنوان الشريط العلويّ يظهر عند التمرير
+  const [menuSection, setMenuSection] = useState(null);
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 36);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
 
   // يظهر فورًا، ثم يدخل حالة "مغادرة" (leaving) قبل اختفائه الفعلي بمدّة أنيميشن الخروج
   // بالضبط (٢٥٠مل‌ث) — حتى يُرى تلاشيه خارجًا لا اختفاءً فجائيًّا بلا أثرٍ.
@@ -1166,16 +1177,6 @@ export default function App() {
     return prayerKey;
   };
 
-  const getStatusBadge = (status) => {
-    if (status === "mastered") {
-      return { icon: "🟢", label: "متقن", bg: darkMode ? "bg-emerald-950/70 text-emerald-300 border-emerald-800/60" : "bg-emerald-100/90 text-emerald-800 border-emerald-300" };
-    }
-    if (status === "medium") {
-      return { icon: "🟡", label: "متوسط", bg: darkMode ? "bg-amber-950/70 text-amber-300 border-amber-800/60" : "bg-amber-100/90 text-amber-800 border-amber-300" };
-    }
-    return { icon: "🔴", label: "يحتاج مراجعة", bg: darkMode ? "bg-rose-950/70 text-rose-300 border-rose-800/60" : "bg-rose-100/90 text-rose-800 border-rose-300" };
-  };
-
   const formatLastRecited = (ts) => {
     if (!ts || ts === 0) return "لم يُقرأ بعد (جديد)";
     const diffDays = calendarDaysAgo(ts);
@@ -1186,22 +1187,54 @@ export default function App() {
     return `منذ ${toArabicDigits(diffDays)} يوماً`;
   };
 
-  // متغيرات الألوان المعتمدة في الخطة (الوضع النهاري البيج الكريمي / الوضع الليلي البني المحروق)
+  // ألوان الطبقات: نهاريٌّ دافئ (كريميّ) وليليٌّ بنيٌّ غامق بلمسةٍ ذهبيّة.
+  // --glass للأشرطة الزجاجيّة، و--fill لخلفيّات العناصر الثانويّة، و--label2 للنصّ الثانويّ.
   const themeVars = darkMode
     ? {
-        "--bg-main": "#1C130E",
-        "--bg-card": "#2A1D17",
-        "--text-quran": "#EFE6D5",
-        "--accent": "#C89B6E",
-        "--border": "#3D2B22"
+        "--bg-main": "#120B07",
+        "--bg-card": "#1E140E",
+        "--text-quran": "#F3E9DA",
+        "--accent": "#E0B070",
+        "--accent-2": "#C28F4F",
+        "--on-accent": "#1A0F07",
+        "--border": "rgba(255, 235, 210, 0.10)",
+        "--separator": "rgba(255, 235, 210, 0.12)",
+        "--label2": "rgba(243, 233, 218, 0.58)",
+        "--fill": "rgba(255, 235, 210, 0.08)",
+        "--fill-strong": "rgba(255, 235, 210, 0.15)",
+        "--thumb": "rgba(255, 235, 210, 0.18)",
+        "--glass": "rgba(30, 20, 14, 0.66)",
+        "--glass-strong": "rgba(36, 25, 17, 0.8)",
+        "--shadow-card": "0 1px 0 rgba(255,255,255,0.03) inset, 0 12px 30px -14px rgba(0,0,0,0.6)",
+        colorScheme: "dark"
       }
     : {
-        "--bg-main": "#F7F3E8",
-        "--bg-card": "#EFE9D9",
-        "--text-quran": "#2C1E16",
-        "--accent": "#8C5A32",
-        "--border": "#DFD5C0"
+        "--bg-main": "#F4EFE7",
+        "--bg-card": "#FDFBF7",
+        "--text-quran": "#2A1B10",
+        "--accent": "#8A5A2B",
+        "--accent-2": "#B07A44",
+        "--on-accent": "#FFFFFF",
+        "--border": "rgba(70, 40, 10, 0.12)",
+        "--separator": "rgba(70, 40, 10, 0.14)",
+        "--label2": "rgba(60, 38, 20, 0.62)",
+        "--fill": "rgba(120, 80, 40, 0.09)",
+        "--fill-strong": "rgba(120, 80, 40, 0.16)",
+        "--thumb": "#FFFFFF",
+        "--glass": "rgba(253, 250, 245, 0.72)",
+        "--glass-strong": "rgba(253, 250, 245, 0.84)",
+        "--shadow-card": "0 1px 1px rgba(70,40,10,0.04), 0 10px 28px -14px rgba(70,40,10,0.18)",
+        colorScheme: "light"
       };
+
+  const screenTitle = { home: "محراب", history: "السجل", settings: "الإعدادات" }[activeScreen] || "محراب";
+
+  // لون شريط حالة المتصفّح يتبع الوضع
+  useEffect(() => {
+    document
+      .querySelector('meta[name="theme-color"]')
+      ?.setAttribute("content", darkMode ? "#120B07" : "#F4EFE7");
+  }, [darkMode]);
 
   return (
     <div
@@ -1214,7 +1247,7 @@ export default function App() {
         /* الخطوط نفسها مُعرَّفةٌ محلّيًّا في src/index.css (لا تحميل من الإنترنت). */
 
         body {
-          font-family: 'Noto Naskh Arabic', 'Tajawal', system-ui, -apple-system, sans-serif;
+          font-family: var(--ui-font);
           background-color: var(--bg-main);
           color: var(--text-quran);
           margin: 0;
@@ -1273,13 +1306,15 @@ export default function App() {
         }
       `}</style>
 
-      {/* إشعار Toast عائم */}
+      {/* إشعار عائمٌ زجاجيّ */}
       {toast && (
         <div
+          role="status"
           className={`${
             toast.leaving ? "toast-leave" : "toast-enter"
-          } fixed top-4 left-1/2 px-4 py-2.5 rounded-xl shadow-lg border border-[var(--border)] bg-[var(--bg-card)] text-[var(--text-quran)] flex items-center gap-2 text-sm font-bold z-50`}
+          } glass-strong fixed left-1/2 top-[max(12px,env(safe-area-inset-top))] z-[70] flex max-w-[calc(100%-32px)] items-center gap-2 rounded-full px-4 py-2.5 text-[13.5px] font-semibold shadow-[0_10px_30px_-8px_rgba(0,0,0,0.35)]`}
         >
+          <span className={`h-2 w-2 shrink-0 rounded-full ${toast.type === "error" ? "bg-rose-500" : "bg-emerald-500"}`} />
           <span>{toast.message}</span>
         </div>
       )}
@@ -1500,7 +1535,7 @@ export default function App() {
                 className={`flex flex-1 items-center justify-center gap-2 rounded-[14px] text-[14px] font-semibold transition active:scale-[0.98] ${
                   activeSection.todayPickDate === getTodayISO()
                     ? "bg-emerald-600 text-white"
-                    : "bg-[var(--accent)] text-white"
+                    : "bg-[var(--accent)] text-[var(--on-accent)]"
                 }`}
                 style={{ height: 52 }}
               >
@@ -1548,7 +1583,7 @@ export default function App() {
                 className={`flex shrink-0 items-center justify-center rounded-full transition active:scale-[0.97] ${
                   playingState.isPlaying && playingState.raka === focusedRaka
                     ? "bg-rose-500/15 text-rose-600 dark:text-rose-400"
-                    : "bg-[var(--accent)] text-white"
+                    : "bg-[var(--accent)] text-[var(--on-accent)]"
                 }`}
                 style={{ height: 52, width: 52 }}
                 aria-label="استماع"
@@ -1599,316 +1634,231 @@ export default function App() {
           />
         </div>
       ) : (
-        /* ==========================================
-           الهيكل العام للشاشات (الرئيسية، السجل اليومي، الإعدادات)
-           ========================================== */
-        <div className="max-w-4xl mx-auto min-h-screen flex flex-col px-3 sm:px-6 pb-24">
-          {/* الهيدر الرئيسي لمحراب */}
-          <header className="py-4 border-b border-[var(--border)] flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div>
-                <div className="flex items-center gap-2">
-                  <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight">محراب</h1>
-                </div>
-                <p className="text-xs opacity-75 mt-0.5">{getFormattedHijri()}</p>
+        <>
+          {/* ==========================================
+              الشاشات الرئيسيّة (المقاطع، السجل، الإعدادات) — أسلوب Apple:
+              عنوانٌ كبيرٌ يتقلّص إلى شريطٍ زجاجيٍّ عند التمرير، وقوائم مجمَّعة،
+              وشريط تبويبٍ عائمٌ زجاجيّ.
+              ========================================== */}
+          <header className="glass-bar sticky top-0 z-30 pt-[env(safe-area-inset-top)]">
+            <div className="mx-auto flex h-[52px] max-w-2xl items-center justify-between px-4">
+              <span
+                aria-hidden={!scrolled}
+                className={`text-[17px] font-bold transition-opacity duration-200 ${
+                  scrolled ? "opacity-100" : "opacity-0"
+                }`}
+              >
+                {screenTitle}
+              </span>
+              <div className="flex items-center gap-2">
+                {activeScreen === "home" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingSection(null);
+                      setShowAddModal(true);
+                    }}
+                    className="pressable flex h-9 items-center gap-1.5 rounded-full bg-[var(--accent)] px-3.5 text-[13px] font-bold text-[var(--on-accent)]"
+                  >
+                    <Plus className="h-4 w-4" strokeWidth={2.4} />
+                    <span>إضافة مقطع</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !darkMode;
+                    setDarkMode(next);
+                    try {
+                      localStorage.setItem("mihrab_theme", next ? "dark" : "light");
+                    } catch {}
+                  }}
+                  aria-label="تبديل الثيم"
+                  className="icon-btn"
+                >
+                  {darkMode ? <Sun className="h-[18px] w-[18px]" /> : <Moon className="h-[18px] w-[18px]" />}
+                </button>
               </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              {/* زر إضافة مقطع جديد — ارتفاعٌ وتصميمٌ مطابقان لزر الوضع الليلي بجانبه */}
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingSection(null);
-                  setShowAddModal(true);
-                }}
-                className="flex items-center gap-1.5 h-11 px-4 rounded-xl bg-[var(--accent)] text-white text-xs sm:text-sm font-bold shadow-sm hover:opacity-95 transition"
-              >
-                <Plus className="w-4 h-4" />
-                <span>إضافة مقطع</span>
-              </button>
-
-              {/* زر الوضع النهاري / الليلي */}
-              <button
-                type="button"
-                onClick={() => {
-                  const next = !darkMode;
-                  setDarkMode(next);
-                  try {
-                    localStorage.setItem("mihrab_theme", next ? "dark" : "light");
-                  } catch {}
-                }}
-                aria-label="تبديل الثيم"
-                className="flex items-center justify-center h-11 w-11 rounded-xl border border-[var(--border)] bg-[var(--bg-card)] text-[var(--accent)] hover:opacity-80 transition"
-              >
-                {darkMode ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
-              </button>
             </div>
           </header>
 
-          {/* ==========================================
-              الشاشة (أ): الشاشة الرئيسية (قائمة المقاطع)
-              ========================================== */}
-          {activeScreen === "home" && (
-            <div className="flex-1 flex flex-col mt-4 gap-4">
-              {/* بطاقة المصحف الكامل — تفتح قارئ الصفحات الأصليّة (مصحف المدينة) */}
-              <button
-                type="button"
-                onClick={() => setShowMushaf(true)}
-                className="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-card)] hover:opacity-90 active:scale-[0.99] transition text-right"
-              >
-                <div className="min-w-0">
-                  <p className="text-base font-extrabold">📖 المصحف الكامل</p>
-                  <p className="text-xs opacity-65">٦٠٤ صفحة بتخطيط مصحف المدينة</p>
-                </div>
-                <ChevronLeft className="w-5 h-5 shrink-0 text-[var(--accent)]" />
-              </button>
-
-              {/* 1. شريط التبويبات العلوي الثابت: 3 أقسام فقط [المغرب] - [العشاء] - [الفجر] */}
-              <div className="grid grid-cols-3 gap-2 p-1.5 rounded-2xl border border-[var(--border)] bg-[var(--bg-card)]">
-                {[
-                  { id: "maghrib", label: "المغرب", desc: "طوال وقصار المفصل" },
-                  { id: "isha", label: "العشاء", desc: "أوساط المفصل" },
-                  { id: "fajr", label: "الفجر", desc: "طوال المفصل والسبع" }
-                ].map((tab) => {
-                  const count = sections.filter((s) => s.prayer === tab.id).length;
-                  const active = selectedPrayer === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => setSelectedPrayer(tab.id)}
-                      className={`py-2.5 px-3 rounded-xl font-extrabold text-sm sm:text-base transition flex flex-col items-center justify-center gap-0.5 ${
-                        active
-                          ? "bg-[var(--accent)] text-white shadow-sm"
-                          : "hover:bg-[var(--bg-main)]/60 text-[var(--text-quran)]"
-                      }`}
-                    >
-                      <div className="flex items-center gap-1.5">
-                        <span>صلاة {tab.label}</span>
-                        <span
-                          className={`text-xs px-1.5 py-0.2 rounded-full ${
-                            active ? "bg-white/20 text-white" : "bg-[var(--bg-main)] text-[var(--accent)]"
-                          }`}
-                        >
-                          {toArabicDigits(count)}
-                        </span>
-                      </div>
-                      <span className={`text-[10px] font-normal hidden sm:inline ${active ? "text-white/85" : "opacity-65"}`}>
-                        {tab.desc}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* 2. شريط الفلترة السريع حسب الإتقان + زر [🎲 اقترح لي مقطعاً] — بنفس عرض شريط الرقاقات بالضبط */}
-              <div className="flex flex-col gap-2">
-                {/* أساس كلّ رقاقةٍ = عرض محتواها الطبيعيّ (basis-auto)، ثمّ تنمو جميعها بالتساوي
-                    (flex-grow:1) لتبتلع الفراغ الزائد — فتبقى الفروقات الطبيعية بينها (الكل أصغر
-                    من يحتاج مراجعة) لكن يمين أول رقاقةٍ ويسار آخرها يُطابقان حدّي زرّ الاقتراح
-                    تحتها بالضبط، وفراغٌ ثابتٌ صغيرٌ (gap-2) بين كلٍّ منها لا فراغاتٌ متضخّمة. */}
-                <div className="flex items-stretch gap-1.5">
-                  {[
-                    { id: "all", label: "الكل" },
-                    { id: "mastered", label: "🟢 متقن" },
-                    { id: "medium", label: "🟡 متوسط" },
-                    { id: "review", label: "🔴 يحتاج مراجعة" }
-                  ].map((f) => (
-                    <button
-                      key={f.id}
-                      type="button"
-                      onClick={() => setStatusFilter(f.id)}
-                      className={`grow shrink-0 basis-auto px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold border transition whitespace-nowrap flex items-center justify-center ${
-                        statusFilter === f.id
-                          ? "border-[var(--accent)] bg-[var(--accent)] text-white shadow-sm"
-                          : "border-[var(--border)] bg-[var(--bg-card)] hover:opacity-90"
-                      }`}
-                    >
-                      {f.label}
-                    </button>
-                  ))}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={handleSuggestSection}
-                  className="w-full px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold border border-[var(--accent)] bg-[var(--bg-card)] text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white transition flex items-center justify-center gap-1.5 shadow-sm"
-                >
-                  <Sparkles className="w-4 h-4" />
-                  <span>🎲 اقترح لي مقطعاً</span>
-                </button>
-              </div>
-
-              {/* 3. قائمة البطاقات */}
-              {filteredAndSortedSections.length === 0 ? (
-                <div className="my-8 p-8 rounded-2xl border border-dashed border-[var(--border)] bg-[var(--bg-card)]/50 text-center">
-                  <p className="text-base font-bold mb-2">لا توجد مقاطع مطابقة لهذا التصنيف</p>
-                  <p className="text-xs opacity-75 mb-4">يمكنك إضافة مقطع جديد لصلاة {getPrayerLabel(selectedPrayer)} أو تغيير فلتر الإتقان.</p>
-                  <button
-                    type="button"
-                    onClick={() => setShowAddModal(true)}
-                    className="px-4 py-2 rounded-xl bg-[var(--accent)] text-white text-sm font-bold"
-                  >
-                    + إضافة مقطع جديد
-                  </button>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 gap-3">
-                  {filteredAndSortedSections.map((sec, idx) => {
-                    const badge = getStatusBadge(sec.status);
-                    const totalMins =
-                      Number(sec.raka1.estMinutes || 1) + Number(sec.raka2.estMinutes || 1);
-
-                    return (
-                      <div
-                        key={sec.id}
-                        onClick={() => {
-                          setActiveSectionId(sec.id);
-                          setActiveScreen("review");
-                        }}
-                        className="group cursor-pointer rounded-2xl border border-[var(--border)] bg-[var(--bg-card)] p-4 hover:border-[var(--accent)] transition-all shadow-sm hover:shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                      >
-                        <div className="flex-1 space-y-2">
-                          {/* شارة الأولوية والإتقان والوقت */}
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-xs font-extrabold px-2 py-0.5 rounded-md bg-[var(--bg-main)] border border-[var(--border)] text-[var(--accent)]">
-                              #{toArabicDigits(idx + 1)}
-                            </span>
-                            <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full border ${badge.bg}`}>
-                              {badge.icon} {badge.label}
-                            </span>
-                            <span className="text-xs flex items-center gap-1 px-2 py-0.5 rounded-full border border-[var(--border)] bg-[var(--bg-main)]">
-                              <Clock className="w-3 h-3 text-[var(--accent)]" />
-                              <span>{toArabicDigits(totalMins)} دقائق</span>
-                            </span>
-                            <span className="mr-auto flex items-center gap-1.5">
-                              {sec.todayPickDate === getTodayISO() && (
-                                <span
-                                  className={`text-xs font-bold px-2.5 py-0.5 rounded-full border ${
-                                    darkMode
-                                      ? "bg-emerald-950/70 text-emerald-300 border-emerald-800/60"
-                                      : "bg-emerald-100/90 text-emerald-800 border-emerald-300"
-                                  }`}
-                                >
-                                  ✅
-                                </span>
-                              )}
-                              <span className="text-xs font-bold text-[var(--accent)]">
-                                • {formatLastRecited(sec.lastRecitedAt)}
-                              </span>
-                            </span>
-                          </div>
-
-                          {/* تفاصيل الركعتين */}
-                          <div className="grid grid-cols-2 gap-2 pt-1">
-                            <div className="p-2.5 rounded-xl bg-[var(--bg-main)] border border-[var(--border)]">
-                              <div className="text-xs opacity-75 font-bold mb-0.5">الركعة الأولى:</div>
-                              <div className="text-sm sm:text-base font-extrabold">
-                                سورة {getSurahName(sec.raka1.surah)}{" "}
-                                <span className="text-xs font-normal opacity-85">
-                                  ({toArabicDigits(sec.raka1.startAyah)} - {toArabicDigits(sec.raka1.endAyah)})
-                                </span>
-                              </div>
-                            </div>
-
-                            <div className="p-2.5 rounded-xl bg-[var(--bg-main)] border border-[var(--border)]">
-                              <div className="text-xs opacity-75 font-bold mb-0.5">الركعة الثانية:</div>
-                              <div className="text-sm sm:text-base font-extrabold">
-                                سورة {getSurahName(sec.raka2.surah)}{" "}
-                                <span className="text-xs font-normal opacity-85">
-                                  ({toArabicDigits(sec.raka2.startAyah)} - {toArabicDigits(sec.raka2.endAyah)})
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* أزرار الإجراءات السريعة على البطاقة */}
-                        <div className="flex sm:flex-col items-center justify-end gap-2 shrink-0 border-t sm:border-t-0 pt-2 sm:pt-0 border-[var(--border)]">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setActiveSectionId(sec.id);
-                              setActiveScreen("review");
-                            }}
-                            className="flex-1 sm:w-full h-11 px-3.5 rounded-xl bg-[var(--accent)] text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm"
-                          >
-                            <BookOpen className="w-4 h-4" />
-                            <span>فتح المحراب</span>
-                          </button>
-
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleShareSection(sec);
-                              }}
-                              title="مشاركة المقطع"
-                              className="flex items-center justify-center h-11 w-11 rounded-xl border border-[var(--border)] bg-[var(--bg-main)] hover:border-[var(--accent)]"
-                            >
-                              <Share2 className="w-5 h-5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setEditingSection(sec);
-                                setShowAddModal(true);
-                              }}
-                              title="تعديل المقطع"
-                              className="flex items-center justify-center h-11 w-11 rounded-xl border border-[var(--border)] bg-[var(--bg-main)] hover:border-[var(--accent)]"
-                            >
-                              <Edit3 className="w-5 h-5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setConfirmDeleteSection(sec);
-                              }}
-                              title="حذف المقطع"
-                              className="flex items-center justify-center h-11 w-11 rounded-xl border border-[var(--border)] bg-[var(--bg-main)] text-rose-600 hover:border-rose-500"
-                            >
-                              <Trash2 className="w-5 h-5" />
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+          <div className="mx-auto min-h-screen w-full max-w-2xl px-4 pb-[calc(120px+env(safe-area-inset-bottom))]">
+            <div className="pb-4 pt-1">
+              <h1 className="text-[34px] font-extrabold leading-tight tracking-tight">{screenTitle}</h1>
+              {activeScreen === "home" && (
+                <p className="label2 mt-0.5 text-[13.5px] font-medium">{getFormattedHijri()}</p>
               )}
             </div>
-          )}
 
-          {/* ==========================================
-              الشاشة (ج): شاشة السجل اليومي (الأرشيف Timeline)
-              ========================================== */}
-          {activeScreen === "history" && (
-            <div className="flex-1 flex flex-col mt-4 gap-4">
-              <div className="p-4 rounded-2xl border border-[var(--border)] bg-[var(--bg-card)] flex items-center justify-between">
-                <div>
-                  <h2 className="text-lg font-extrabold">سجل التلاوات اليومي (الأرشيف)</h2>
-                  <p className="text-xs opacity-75 mt-0.5">
-                    مرتب زمنياً بالتاريخ الهجري والميلادي — اضغط على أي صلاة لفتح المقطع الذي قرأته ومراجعته.
-                  </p>
+            {/* ===== المقاطع ===== */}
+            {activeScreen === "home" && (
+              <div className="rise-in flex flex-col gap-4">
+                <button
+                  type="button"
+                  onClick={() => setShowMushaf(true)}
+                  className="card pressable flex items-center gap-3.5 p-3.5 text-right"
+                >
+                  <span
+                    className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[14px] text-[var(--on-accent)]"
+                    style={{ background: "linear-gradient(145deg, var(--accent-2), var(--accent))" }}
+                  >
+                    <BookOpen className="h-6 w-6" strokeWidth={1.75} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[16.5px] font-bold">المصحف الكامل</span>
+                    <span className="label2 block text-[12.5px]">٦٠٤ صفحة بتخطيط مصحف المدينة</span>
+                  </span>
+                  <ChevronLeft className="label2 h-5 w-5 shrink-0" />
+                </button>
+
+                <Segmented
+                  ariaLabel="اختيار الصلاة"
+                  value={selectedPrayer}
+                  onChange={setSelectedPrayer}
+                  options={PRAYER_TABS.map((t) => ({
+                    id: t.id,
+                    label: t.label,
+                    badge: toArabicDigits(sections.filter((s) => s.prayer === t.id).length),
+                  }))}
+                />
+                <p className="label2 -mt-2 px-1 text-[12.5px]">
+                  {PRAYER_TABS.find((t) => t.id === selectedPrayer)?.desc}
+                </p>
+
+                <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-0.5">
+                  {STATUS_FILTERS.map((f) => {
+                    const active = statusFilter === f.id;
+                    return (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setStatusFilter(f.id)}
+                        aria-pressed={active}
+                        className={`pressable flex h-9 shrink-0 items-center gap-2 rounded-full px-4 text-[13.5px] font-semibold ${
+                          active
+                            ? "bg-[var(--accent)] text-[var(--on-accent)]"
+                            : "bg-[var(--fill)] text-[var(--text-quran)]"
+                        }`}
+                      >
+                        {f.dot && <span className={`h-2 w-2 rounded-full ${f.dot}`} />}
+                        {f.label}
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={handleSuggestSection}
+                    className="pressable flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-[var(--accent)] px-4 text-[13.5px] font-semibold text-[var(--accent)]"
+                  >
+                    <Sparkles className="h-4 w-4" />
+                    <span>اقترح لي مقطعاً</span>
+                  </button>
                 </div>
-                <span className="px-3 py-1 rounded-xl bg-[var(--bg-main)] border border-[var(--border)] text-xs font-extrabold text-[var(--accent)]">
-                  {toArabicDigits(history.length)} تلاوة معتمدة
-                </span>
+
+                {filteredAndSortedSections.length === 0 ? (
+                  <div className="card flex flex-col items-center px-6 py-10 text-center">
+                    <span className="mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-[var(--fill)] text-[var(--accent)]">
+                      <BookOpen className="h-7 w-7" strokeWidth={1.5} />
+                    </span>
+                    <p className="text-[17px] font-bold">لا توجد مقاطع مطابقة</p>
+                    <p className="label2 mb-5 mt-1 max-w-xs text-[13.5px] leading-relaxed">
+                      أضف مقطعاً لصلاة {getPrayerLabel(selectedPrayer)} أو غيّر فلتر الإتقان.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingSection(null);
+                        setShowAddModal(true);
+                      }}
+                      className="btn-primary"
+                    >
+                      <Plus className="h-4 w-4" strokeWidth={2.4} />
+                      <span>إضافة مقطع جديد</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-3">
+                    {filteredAndSortedSections.map((sec) => {
+                      const meta = STATUS_META[sec.status] || STATUS_META.review;
+                      const totalMins = Number(sec.raka1.estMinutes || 1) + Number(sec.raka2.estMinutes || 1);
+                      const pickedToday = sec.todayPickDate === getTodayISO();
+                      const open = () => {
+                        setActiveSectionId(sec.id);
+                        setActiveScreen("review");
+                      };
+                      return (
+                        <article
+                          key={sec.id}
+                          role="button"
+                          tabIndex={0}
+                          onClick={open}
+                          onKeyDown={(e) => e.key === "Enter" && open()}
+                          className="card pressable cursor-pointer p-3.5"
+                        >
+                          <div className="flex items-center gap-2">
+                            <span className="inline-flex h-6 items-center gap-1.5 rounded-full bg-[var(--fill)] px-2.5 text-[11.5px] font-bold">
+                              <span className={`h-2 w-2 rounded-full ${meta.dot}`} />
+                              {meta.label}
+                            </span>
+                            <span className="chip">
+                              <Clock className="h-3 w-3" />
+                              {toArabicDigits(totalMins)} د
+                            </span>
+                            {pickedToday && (
+                              <span className="chip text-emerald-600">
+                                <Check className="h-3 w-3" strokeWidth={3} />
+                                اليوم
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              aria-label="خيارات المقطع"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setMenuSection(sec);
+                              }}
+                              className="icon-btn ms-auto !h-8 !w-8"
+                            >
+                              <MoreHorizontal className="h-[18px] w-[18px]" />
+                            </button>
+                          </div>
+
+                          <div className="mt-3 overflow-hidden rounded-2xl bg-[var(--fill)]">
+                            <RakaRow n={1} raka={sec.raka1} />
+                            <div className="hairline ms-[52px]" />
+                            <RakaRow n={2} raka={sec.raka2} />
+                          </div>
+
+                          <p className="label2 mt-2.5 px-1 text-[12.5px] font-medium">
+                            {formatLastRecited(sec.lastRecitedAt)}
+                          </p>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
+            )}
 
-              {history.length === 0 ? (
-                <div className="p-8 rounded-2xl border border-dashed border-[var(--border)] bg-[var(--bg-card)]/40 text-center">
-                  <p className="font-bold">لم يتم اعتماد أي تلاوة في السجل بعد</p>
-                  <p className="text-xs opacity-75 mt-1">عند فتح أي مقطع والضغط على «✅ اعتمد مقطع اليوم» سيظهر هنا تلقائياً.</p>
+            {/* ===== السجل اليومي ===== */}
+            {activeScreen === "history" && (
+              <div className="rise-in flex flex-col gap-5">
+                <div className="card flex items-center justify-between gap-3 p-4">
+                  <p className="label2 text-[13px] leading-relaxed">اضغط على أي تلاوة لفتح مقطعها ومراجعته.</p>
+                  <span className="chip shrink-0 !text-[var(--accent)]">
+                    {toArabicDigits(history.length)} تلاوة معتمدة
+                  </span>
                 </div>
-              ) : (
-                <div className="space-y-4">
-                  {Object.entries(
+
+                {history.length === 0 ? (
+                  <div className="card px-6 py-10 text-center">
+                    <p className="text-[17px] font-bold">لم يتم اعتماد أي تلاوة في السجل بعد</p>
+                    <p className="label2 mt-1 text-[13.5px]">
+                      عند فتح مقطع والضغط على «اعتماد مقطع اليوم» سيظهر هنا تلقائياً.
+                    </p>
+                  </div>
+                ) : (
+                  Object.entries(
                     history.reduce((acc, item) => {
                       const key = item.dateISO;
                       if (!acc[key]) acc[key] = { dateISO: item.dateISO, dateHijri: item.dateHijri, items: [] };
@@ -1920,163 +1870,126 @@ export default function App() {
                     .map(([dateKey, group]) => {
                       const isToday = dateKey === getTodayISO();
                       return (
-                        <div
-                          key={dateKey}
-                          className="rounded-2xl border border-[var(--border)] bg-[var(--bg-card)] p-4 space-y-3"
-                        >
-                          <div className="flex items-center justify-between border-b border-[var(--border)] pb-2">
-                            <div className="flex items-center gap-2">
-                              <span className="w-2.5 h-2.5 rounded-full bg-[var(--accent)]" />
-                              <span className="font-extrabold text-sm sm:text-base">
-                                {isToday ? "اليوم — " : ""}
-                                {group.dateHijri}
-                              </span>
-                            </div>
-                            <span className="text-xs font-mono opacity-75">{group.dateISO}</span>
+                        <section key={dateKey}>
+                          <div className="mb-2 flex items-center justify-between px-3">
+                            <h2 className="label2 text-[13px] font-semibold">
+                              {isToday ? "اليوم — " : ""}
+                              {group.dateHijri}
+                            </h2>
+                            <span className="label2 font-mono text-[11px]">{group.dateISO}</span>
                           </div>
-
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                            {group.items.map((hItem) => {
+                          <div className="card overflow-hidden">
+                            {group.items.map((hItem, i) => {
                               const sec = sections.find((s) => s.id === hItem.sectionId);
                               return (
-                                <button
-                                  key={hItem.id}
-                                  type="button"
-                                  onClick={() => {
-                                    if (sec) {
-                                      setActiveSectionId(sec.id);
-                                      setActiveScreen("review");
-                                    } else {
-                                      showToast("هذا المقطع تم حذفه من القائمة", "error");
-                                    }
-                                  }}
-                                  className="text-right p-3 rounded-xl border border-[var(--border)] bg-[var(--bg-main)] hover:border-[var(--accent)] transition flex items-center justify-between gap-2"
-                                >
-                                  <div>
-                                    <span className="inline-block text-xs font-extrabold px-2 py-0.5 rounded bg-[var(--accent)] text-white mb-1">
-                                      صلاة {getPrayerLabel(hItem.prayer)}
+                                <React.Fragment key={hItem.id}>
+                                  {i > 0 && <div className="hairline ms-4" />}
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (sec) {
+                                        setActiveSectionId(sec.id);
+                                        setActiveScreen("review");
+                                      } else {
+                                        showToast("هذا المقطع تم حذفه من القائمة", "error");
+                                      }
+                                    }}
+                                    className="pressable flex w-full items-center gap-3 px-4 py-3 text-right"
+                                  >
+                                    <span className="chip !bg-[var(--accent)] !text-[var(--on-accent)]">
+                                      {getPrayerLabel(hItem.prayer)}
                                     </span>
                                     {sec ? (
-                                      <div className="text-xs sm:text-sm font-bold">
-                                        سورة {getSurahName(sec.raka1.surah)} ({toArabicDigits(sec.raka1.startAyah)}-{toArabicDigits(sec.raka1.endAyah)}) + سورة {getSurahName(sec.raka2.surah)} ({toArabicDigits(sec.raka2.startAyah)}-{toArabicDigits(sec.raka2.endAyah)})
-                                      </div>
+                                      <span className="min-w-0 flex-1 text-[13.5px] font-semibold leading-snug">
+                                        {getSurahName(sec.raka1.surah)} ({toArabicDigits(sec.raka1.startAyah)}–
+                                        {toArabicDigits(sec.raka1.endAyah)}) + {getSurahName(sec.raka2.surah)} (
+                                        {toArabicDigits(sec.raka2.startAyah)}–{toArabicDigits(sec.raka2.endAyah)})
+                                      </span>
                                     ) : (
-                                      <div className="text-xs opacity-60">مقطع محذوف</div>
+                                      <span className="label2 flex-1 text-[13px]">مقطع محذوف</span>
                                     )}
-                                  </div>
-                                  <ChevronLeft className="w-4 h-4 text-[var(--accent)] shrink-0" />
-                                </button>
+                                    <ChevronLeft className="label2 h-4 w-4 shrink-0" />
+                                  </button>
+                                </React.Fragment>
                               );
                             })}
                           </div>
-                        </div>
+                        </section>
                       );
-                    })}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* ==========================================
-              شاشة الإعدادات والنسخ الاحتياطي المحلي (Local-First Settings)
-              ========================================== */}
-          {activeScreen === "settings" && (
-            <div className="flex-1 flex flex-col mt-4 gap-4">
-              {/* بطاقة حالة النظام المحلي وعدم انطفاء الشاشة */}
-              <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg-card)] p-5 space-y-4">
-                <h2 className="text-lg font-extrabold flex items-center gap-2">
-                  <ShieldCheck className="w-5 h-5 text-[var(--accent)]" />
-                  <span>إعدادات المحراب والاستقلالية (Local-First PWA)</span>
-                </h2>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="p-3.5 rounded-xl border border-[var(--border)] bg-[var(--bg-main)]">
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="text-xs font-bold opacity-75">عدم إطفاء الشاشة</span>
-                      <span
-                        className={`text-xs font-extrabold ${
-                          wakeLockStatus === "active" ? "text-emerald-600" : "text-amber-600"
-                        }`}
-                      >
-                        {wakeLockStatus === "active"
-                          ? "مفعّلة فعلياً"
-                          : wakeLockStatus === "unsupported"
-                          ? "غير مدعومة بالمتصفح"
-                          : wakeLockStatus === "blocked"
-                          ? "تعذّر تفعيلها"
-                          : "قيد التفعيل…"}
-                      </span>
-                    </div>
-                    <p className="text-xs opacity-80">
-                      Screen Wake Lock API — تُفعَّل تلقائياً عند فتح التطبيق، وتُعرض حالتها الحقيقية هنا بصدقٍ.
-                    </p>
-                  </div>
-
-                  <div className="p-3.5 rounded-xl border border-[var(--border)] bg-[var(--bg-main)]">
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="text-xs font-bold opacity-75">قاعدة البيانات</span>
-                      <Database className="w-4 h-4 text-[var(--accent)]" />
-                    </div>
-                    <p className="text-xs opacity-80">
-                      IndexedDB (Dexie Schema) محفوظة داخل متصفح جهازك للأبد بدون خادم خارجي.
-                    </p>
-                  </div>
-
-                  <div className="p-3.5 rounded-xl border border-[var(--border)] bg-[var(--bg-main)]">
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="text-xs font-bold opacity-75">حماية بيانات iOS</span>
-                      <span className="text-xs font-bold text-[var(--accent)]">
-                        {storagePersisted ? "مستدامة ✓" : "نشطة"}
-                      </span>
-                    </div>
-                    <p className="text-xs opacity-80">
-                      تم تفعيل <code className="font-mono">navigator.storage.persist()</code> لمنع الحذف التلقائي.
-                    </p>
-                  </div>
-                </div>
+                    })
+                )}
               </div>
+            )}
 
-              {/* النسخ الاحتياطي المحلي (تصدير واستيراد JSON) */}
-              <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg-card)] p-5 space-y-4">
-                <h3 className="text-base font-extrabold">النسخ الاحتياطي المحلي (JSON Backup)</h3>
-                <p className="text-xs opacity-80">
-                  احفظ تعبك ومقاطعك وسجل تلاواتك في ملف JSON محلي لنقله إلى جوال آخر في أي وقت بدون الحاجة لأي حساب سحابي.
-                </p>
+            {/* ===== الإعدادات ===== */}
+            {activeScreen === "settings" && (
+              <div className="rise-in flex flex-col gap-6">
+                <SettingsGroup title="النظام" footer="كلّ بياناتك محفوظةٌ على جهازك فقط، ولا يحتاج التطبيق إلى خادمٍ أو حساب.">
+                  <SettingsRow
+                    icon={Eye}
+                    tint="#34A853"
+                    title="عدم إطفاء الشاشة"
+                    desc="Screen Wake Lock — تُفعَّل تلقائياً عند فتح التطبيق."
+                    value={
+                      wakeLockStatus === "active"
+                        ? "مفعّلة"
+                        : wakeLockStatus === "unsupported"
+                        ? "غير مدعومة"
+                        : wakeLockStatus === "blocked"
+                        ? "تعذّر التفعيل"
+                        : "قيد التفعيل…"
+                    }
+                    valueTone={wakeLockStatus === "active" ? "ok" : "warn"}
+                  />
+                  <SettingsRow
+                    icon={Database}
+                    tint="#8A5A2B"
+                    title="قاعدة البيانات"
+                    desc="IndexedDB داخل متصفّح جهازك، بلا خادمٍ خارجيّ."
+                    value="محليّة"
+                  />
+                  <SettingsRow
+                    icon={ShieldCheck}
+                    tint="#3B82C4"
+                    title="حماية البيانات من الحذف"
+                    desc="طلب التخزين الدائم من المتصفّح لمنع حذف بياناتك تلقائياً."
+                    value={
+                      storagePersisted === null ? "قيد التحقّق" : storagePersisted ? "مضمونة" : "غير مضمونة"
+                    }
+                    valueTone={storagePersisted ? "ok" : "warn"}
+                  />
+                </SettingsGroup>
 
-                <div className="flex flex-wrap items-center gap-3">
-                  <button
-                    type="button"
+                <SettingsGroup
+                  title="النسخ الاحتياطي"
+                  footer="احفظ مقاطعك وسجلّ تلاواتك في ملف JSON لنقله إلى جهازٍ آخر بلا أي حساب سحابيّ."
+                >
+                  <SettingsRow
+                    as="button"
+                    icon={Download}
+                    tint="#8A5A2B"
+                    title="تصدير بيانات الإمام (JSON)"
                     onClick={handleExportBackup}
-                    className="px-4 py-2.5 rounded-xl bg-[var(--accent)] text-white text-sm font-bold flex items-center gap-2 shadow-sm hover:opacity-95"
-                  >
-                    <Download className="w-4 h-4" />
-                    <span>تصدير بيانات الإمام (JSON)</span>
-                  </button>
-
-                  <label className="cursor-pointer px-4 py-2.5 rounded-xl border-2 border-[var(--accent)] text-[var(--accent)] text-sm font-bold flex items-center gap-2 hover:bg-[var(--accent)] hover:text-white transition">
-                    <Upload className="w-4 h-4" />
-                    <span>استيراد ملف نسخة احتياطية</span>
+                  />
+                  <SettingsRow as="label" icon={Upload} tint="#8A5A2B" title="استيراد ملف نسخة احتياطية">
                     <input
                       type="file"
                       accept=".json,application/json"
                       onChange={handleImportBackup}
                       className="hidden"
                     />
-                  </label>
-                </div>
-              </div>
+                  </SettingsRow>
+                </SettingsGroup>
 
-              {/* اختيار القارئ الافتراضي */}
-              <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg-card)] p-5 space-y-3">
-                <h3 className="text-base font-extrabold flex items-center gap-2">
-                  <Headphones className="w-4 h-4 text-[var(--accent)]" />
-                  <span>القارئ المعتمد للتلاوة الصوتية (EveryAyah CDN)</span>
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <SettingsGroup title="القارئ المعتمد للتلاوة">
                   {RECITERS.map((r) => (
-                    <button
+                    <SettingsRow
                       key={r.id}
-                      type="button"
+                      as="button"
+                      icon={Headphones}
+                      tint="#8A5A2B"
+                      title={r.name}
+                      selected={reciter === r.id}
                       onClick={() => {
                         setReciter(r.id);
                         try {
@@ -2084,64 +1997,46 @@ export default function App() {
                         } catch {}
                         showToast(`تم اختيار القارئ: ${r.name}`);
                       }}
-                      className={`p-3 rounded-xl border text-right text-sm font-bold flex items-center justify-between transition ${
-                        reciter === r.id
-                          ? "border-[var(--accent)] bg-[var(--accent)] text-white"
-                          : "border-[var(--border)] bg-[var(--bg-main)]"
-                      }`}
-                    >
-                      <span>🎙️ {r.name}</span>
-                      {reciter === r.id && <Check className="w-4 h-4" />}
-                    </button>
+                    />
                   ))}
-                </div>
+                </SettingsGroup>
               </div>
-            </div>
-          )}
+            )}
+          </div>
 
-          {/* شريط التنقل السفلي الثابت للشاشات الثلاث */}
-          <nav className="fixed bottom-0 right-0 left-0 z-40 border-t border-[var(--border)] bg-[var(--bg-card)]/95 backdrop-blur-md">
-            <div className="max-w-4xl mx-auto px-4 h-16 flex items-center justify-around">
-              <button
-                type="button"
-                onClick={() => setActiveScreen("home")}
-                className={`flex flex-col items-center gap-1 px-4 py-1.5 rounded-xl font-bold text-xs transition ${
-                  activeScreen === "home" ? "text-[var(--accent)] scale-105" : "opacity-65 hover:opacity-100"
-                }`}
-              >
-                <BookOpen className="w-5 h-5" />
-                <span>المقاطع</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveScreen("history")}
-                className={`flex flex-col items-center gap-1 px-4 py-1.5 rounded-xl font-bold text-xs transition ${
-                  activeScreen === "history" ? "text-[var(--accent)] scale-105" : "opacity-65 hover:opacity-100"
-                }`}
-              >
-                <History className="w-5 h-5" />
-                <span>السجل اليومي</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveScreen("settings")}
-                className={`flex flex-col items-center gap-1 px-4 py-1.5 rounded-xl font-bold text-xs transition ${
-                  activeScreen === "settings" ? "text-[var(--accent)] scale-105" : "opacity-65 hover:opacity-100"
-                }`}
-              >
-                <Settings className="w-5 h-5" />
-                <span>الإعدادات والنسخ</span>
-              </button>
+          {/* شريط التبويب العائم الزجاجيّ */}
+          <nav
+            aria-label="التنقّل الرئيسيّ"
+            className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-4 pb-[max(14px,env(safe-area-inset-bottom))]"
+          >
+            <div className="glass-strong pointer-events-auto flex w-full max-w-sm items-center gap-1 rounded-[28px] p-1.5 shadow-[0_14px_40px_-12px_rgba(40,20,5,0.4)]">
+              {[
+                { id: "home", label: "المقاطع", Icon: BookOpen },
+                { id: "history", label: "السجل", Icon: History },
+                { id: "settings", label: "الإعدادات", Icon: Settings },
+              ].map(({ id, label, Icon }) => {
+                const active = activeScreen === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setActiveScreen(id)}
+                    aria-current={active ? "page" : undefined}
+                    className={`pressable flex h-[52px] flex-1 flex-col items-center justify-center gap-0.5 rounded-[22px] text-[11px] font-semibold ${
+                      active ? "bg-[var(--fill-strong)] text-[var(--accent)]" : "label2"
+                    }`}
+                  >
+                    <Icon className="h-[22px] w-[22px]" strokeWidth={active ? 2.1 : 1.6} />
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
             </div>
           </nav>
-        </div>
+        </>
       )}
 
-      {/* ==========================================
-          نافذة إضافة أو تعديل مقطع (Modal)
-          ========================================== */}
+      {/* نافذة إضافة / تعديل مقطع (ورقةٌ سفليّة) */}
       {showAddModal && (
         <SectionModal
           initialData={editingSection}
@@ -2165,84 +2060,94 @@ export default function App() {
         />
       )}
 
-      {/* ==========================================
-          نافذة تأكيد الحذف — أمانٌ ضدّ حذف مقطعٍ بالخطأ
-          ========================================== */}
-      {confirmDeleteSection && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-sm rounded-2xl border-2 border-rose-500/40 bg-[var(--bg-card)] text-[var(--text-quran)] p-5 shadow-2xl space-y-4">
-            <div className="flex items-center gap-2">
-              <Trash2 className="w-5 h-5 text-rose-600 shrink-0" />
-              <h3 className="text-base font-extrabold">تأكيد حذف المقطع</h3>
-            </div>
-            <p className="text-sm opacity-85">
-              سيُحذف مقطع صلاة {getPrayerLabel(confirmDeleteSection.prayer)}
-              {" "}(سورة {getSurahName(confirmDeleteSection.raka1.surah)} + سورة {getSurahName(confirmDeleteSection.raka2.surah)})
-              {" "}نهائياً ولا يمكن التراجع عن ذلك.
-            </p>
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setConfirmDeleteSection(null)}
-                className="px-4 py-2 rounded-xl border border-[var(--border)] bg-[var(--bg-main)] font-bold text-sm"
-              >
-                إلغاء
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  handleDeleteSection(confirmDeleteSection.id);
-                  setConfirmDeleteSection(null);
-                }}
-                className="px-4 py-2 rounded-xl bg-rose-600 text-white font-extrabold text-sm shadow-md hover:opacity-95"
-              >
-                حذف نهائياً
-              </button>
-            </div>
+      {/* قائمة إجراءات المقطع (Action Sheet) */}
+      {menuSection && (
+        <Sheet
+          title={`مقطع صلاة ${getPrayerLabel(menuSection.prayer)}`}
+          onClose={() => setMenuSection(null)}
+        >
+          <div className="card overflow-hidden">
+            <SheetAction
+              icon={Share2}
+              label="مشاركة"
+              onClick={() => {
+                const sec = menuSection;
+                setMenuSection(null);
+                handleShareSection(sec);
+              }}
+            />
+            <div className="hairline ms-14" />
+            <SheetAction
+              icon={Edit3}
+              label="تعديل"
+              onClick={() => {
+                setEditingSection(menuSection);
+                setMenuSection(null);
+                setShowAddModal(true);
+              }}
+            />
+            <div className="hairline ms-14" />
+            <SheetAction
+              icon={Trash2}
+              label="حذف"
+              danger
+              onClick={() => {
+                setConfirmDeleteSection(menuSection);
+                setMenuSection(null);
+              }}
+            />
           </div>
-        </div>
+        </Sheet>
       )}
 
-      {/* نافذة تأكيد الاستيراد — الاستيراد يستبدل كل البيانات الحاليّة */}
+      {/* تأكيد الحذف — لا حذف فوريّ بلا تأكيد */}
+      {confirmDeleteSection && (
+        <AlertDialog
+          title="تأكيد حذف المقطع"
+          onClose={() => setConfirmDeleteSection(null)}
+          actions={[
+            {
+              label: "حذف نهائياً",
+              danger: true,
+              bold: true,
+              onClick: () => {
+                handleDeleteSection(confirmDeleteSection.id);
+                setConfirmDeleteSection(null);
+              },
+            },
+            { label: "إلغاء", onClick: () => setConfirmDeleteSection(null) },
+          ]}
+        >
+          سيُحذف مقطع صلاة {getPrayerLabel(confirmDeleteSection.prayer)} (سورة{" "}
+          {getSurahName(confirmDeleteSection.raka1.surah)} + سورة {getSurahName(confirmDeleteSection.raka2.surah)})
+          نهائياً ولا يمكن التراجع عن ذلك.
+        </AlertDialog>
+      )}
+
+      {/* تأكيد الاستيراد — يستبدل كل البيانات الحاليّة */}
       {pendingImport && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-sm rounded-2xl border-2 border-amber-500/40 bg-[var(--bg-card)] text-[var(--text-quran)] p-5 shadow-2xl space-y-4">
-            <div className="flex items-center gap-2">
-              <Upload className="w-5 h-5 text-amber-600 shrink-0" />
-              <h3 className="text-base font-extrabold">تأكيد استيراد النسخة الاحتياطية</h3>
-            </div>
-            <div className="text-sm opacity-85 space-y-1.5">
-              <p>
-                الملف يحتوي {toArabicDigits(pendingImport.sections.length)} مقطعاً و
-                {toArabicDigits(pendingImport.history.length)} تلاوة في السجل.
-              </p>
-              {pendingImport.skippedHistory > 0 && (
-                <p className="text-xs opacity-80">
-                  ({toArabicDigits(pendingImport.skippedHistory)} سجل تالف سيُتجاهل)
-                </p>
-              )}
-              <p className="font-bold text-rose-600">
-                سيحلّ محلّ كل مقاطعك وسجلّك الحاليّين ({toArabicDigits(sections.length)} مقطعاً). يُنصح بتصدير نسخةٍ من بياناتك الحاليّة أولاً.
-              </p>
-            </div>
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setPendingImport(null)}
-                className="px-4 py-2 rounded-xl border border-[var(--border)] bg-[var(--bg-main)] font-bold text-sm"
-              >
-                إلغاء
-              </button>
-              <button
-                type="button"
-                onClick={confirmImport}
-                className="px-4 py-2 rounded-xl bg-amber-600 text-white font-extrabold text-sm shadow-md hover:opacity-95"
-              >
-                استبدال واستيراد
-              </button>
-            </div>
-          </div>
-        </div>
+        <AlertDialog
+          title="تأكيد استيراد النسخة الاحتياطية"
+          onClose={() => setPendingImport(null)}
+          actions={[
+            { label: "استبدال واستيراد", danger: true, bold: true, onClick: confirmImport },
+            { label: "إلغاء", onClick: () => setPendingImport(null) },
+          ]}
+        >
+          <p>
+            الملف يحتوي {toArabicDigits(pendingImport.sections.length)} مقطعاً و
+            {toArabicDigits(pendingImport.history.length)} تلاوة في السجل.
+          </p>
+          {pendingImport.skippedHistory > 0 && (
+            <p className="mt-1 text-[12px]">
+              ({toArabicDigits(pendingImport.skippedHistory)} سجل تالف سيُتجاهل)
+            </p>
+          )}
+          <p className="mt-2 font-bold text-rose-600">
+            سيحلّ محلّ كل مقاطعك وسجلّك الحاليّين ({toArabicDigits(sections.length)} مقطعاً). يُنصح بتصدير نسخةٍ من
+            بياناتك الحاليّة أولاً.
+          </p>
+        </AlertDialog>
       )}
 
       {/* قارئ المصحف الكامل — طبقةٌ كاملة (fixed inset-0 z-50) فوق أي شاشة */}
@@ -2252,8 +2157,289 @@ export default function App() {
 }
 
 // ==========================================
-// مكون نافذة إضافة / تعديل مقطع قرآني
+// ثوابت الواجهة
 // ==========================================
+const PRAYER_TABS = [
+  { id: "maghrib", label: "المغرب", desc: "طوال وقصار المفصل" },
+  { id: "isha", label: "العشاء", desc: "أوساط المفصل" },
+  { id: "fajr", label: "الفجر", desc: "طوال المفصل والسبع" },
+];
+
+const STATUS_META = {
+  mastered: { label: "متقن", dot: "bg-emerald-500" },
+  medium: { label: "متوسط", dot: "bg-amber-400" },
+  review: { label: "يحتاج مراجعة", dot: "bg-rose-500" },
+};
+
+const STATUS_FILTERS = [
+  { id: "all", label: "الكل" },
+  { id: "mastered", label: "متقن", dot: STATUS_META.mastered.dot },
+  { id: "medium", label: "متوسط", dot: STATUS_META.medium.dot },
+  { id: "review", label: "يحتاج مراجعة", dot: STATUS_META.review.dot },
+];
+
+// ==========================================
+// مكوّنات الواجهة المشتركة (أسلوب Apple)
+// ==========================================
+
+/** صفّ ركعةٍ داخل بطاقة المقطع. */
+function RakaRow({ n, raka }) {
+  return (
+    <div className="flex items-center gap-3 px-3.5 py-3">
+      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[12px] font-bold text-[var(--on-accent)]">
+        {toArabicDigits(n)}
+      </span>
+      <p className="min-w-0 flex-1 truncate text-[15.5px] font-bold">سورة {getSurahName(raka.surah)}</p>
+      <span className="label2 shrink-0 text-[12.5px] font-semibold tabular-nums">
+        {toArabicDigits(raka.startAyah)}–{toArabicDigits(raka.endAyah)}
+      </span>
+    </div>
+  );
+}
+
+/** مفتاح تبديلٍ مقسَّم (Segmented Control) بمؤشّرٍ منزلقٍ. */
+function Segmented({ options, value, onChange, ariaLabel }) {
+  const n = options.length;
+  const idx = Math.max(0, options.findIndex((o) => o.id === value));
+  return (
+    <div
+      role="radiogroup"
+      aria-label={ariaLabel}
+      className="relative grid rounded-[14px] bg-[var(--fill)] p-[3px]"
+      style={{ gridTemplateColumns: `repeat(${n}, 1fr)` }}
+    >
+      <span
+        aria-hidden
+        className="absolute bottom-[3px] top-[3px] rounded-[11px] bg-[var(--thumb)] shadow-[0_2px_8px_rgba(0,0,0,0.14)] transition-transform duration-300"
+        style={{
+          width: `calc((100% - 6px) / ${n})`,
+          insetInlineStart: 3,
+          transform: `translateX(${-idx * 100}%)`,
+          transitionTimingFunction: "var(--ease-apple)",
+        }}
+      />
+      {options.map((o) => {
+        const active = o.id === value;
+        return (
+          <button
+            key={o.id}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            onClick={() => onChange(o.id)}
+            className={`relative z-10 flex h-9 items-center justify-center gap-1.5 rounded-[11px] text-[13.5px] transition-colors duration-200 ${
+              active ? "font-bold" : "label2 font-semibold"
+            }`}
+          >
+            {o.dot && <span className={`h-2 w-2 rounded-full ${o.dot}`} />}
+            <span>{o.label}</span>
+            {o.badge != null && (
+              <span
+                className={`rounded-full px-1.5 text-[11px] font-bold ${
+                  active ? "bg-[var(--accent)] text-[var(--on-accent)]" : "bg-[var(--fill)]"
+                }`}
+              >
+                {o.badge}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** ورقةٌ سفليّة (Sheet): تنزلق من أسفل الشاشة على الجوّال، وتتوسّط على الشاشات العريضة. */
+function Sheet({ title, onClose, children }) {
+  useEffect(() => {
+    const onKey = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label={title}>
+      <div className="sheet-backdrop absolute inset-0" onClick={onClose} />
+      <div className="sheet-panel glass-strong relative flex max-h-[92dvh] w-full flex-col rounded-t-[28px] sm:max-w-xl sm:rounded-[28px]">
+        <div className="mx-auto mt-2 h-[5px] w-9 shrink-0 rounded-full bg-[var(--text-quran)]/20 sm:hidden" />
+        <div className="flex shrink-0 items-center justify-between px-5 pb-3 pt-3">
+          <h3 className="text-[18px] font-extrabold">{title}</h3>
+          <button type="button" aria-label="إغلاق" onClick={onClose} className="icon-btn !h-8 !w-8">
+            <X className="h-4 w-4" strokeWidth={2.4} />
+          </button>
+        </div>
+        <div className="custom-scroll overflow-y-auto px-5 pb-[max(20px,env(safe-area-inset-bottom))]">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+function SheetAction({ icon: Icon, label, onClick, danger }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`pressable flex h-[54px] w-full items-center gap-3 px-4 text-right text-[16px] font-semibold ${
+        danger ? "text-rose-600" : ""
+      }`}
+    >
+      <Icon className={`h-5 w-5 ${danger ? "" : "text-[var(--accent)]"}`} strokeWidth={1.8} />
+      <span>{label}</span>
+    </button>
+  );
+}
+
+/** حوار تنبيهٍ مركزيّ بأسلوب iOS (للتأكيدات الحرجة). */
+function AlertDialog({ title, children, actions, onClose }) {
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-6" role="alertdialog" aria-modal="true" aria-label={title}>
+      <div className="sheet-backdrop absolute inset-0" onClick={onClose} />
+      <div className="dialog-panel glass-strong relative w-full max-w-[310px] overflow-hidden rounded-[24px] text-center">
+        <div className="px-5 pb-4 pt-6">
+          <h3 className="text-[17px] font-extrabold">{title}</h3>
+          <div className="label2 mt-2 text-[13.5px] leading-relaxed">{children}</div>
+        </div>
+        {actions.map((a, i) => (
+          <React.Fragment key={i}>
+            <div className="hairline" />
+            <button
+              type="button"
+              onClick={a.onClick}
+              className={`pressable h-[50px] w-full text-[16.5px] ${a.bold ? "font-bold" : "font-medium"} ${
+                a.danger ? "text-rose-600" : "text-[var(--accent)]"
+              }`}
+            >
+              {a.label}
+            </button>
+          </React.Fragment>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** مجموعةٌ في الإعدادات: عنوانٌ صغيرٌ فوق بطاقةٍ من صفوفٍ تفصل بينها خطوطٌ رفيعة. */
+function SettingsGroup({ title, footer, children }) {
+  const rows = React.Children.toArray(children);
+  return (
+    <section>
+      <h2 className="label2 mb-2 px-3 text-[12.5px] font-semibold">{title}</h2>
+      <div className="card overflow-hidden">
+        {rows.map((row, i) => (
+          <React.Fragment key={i}>
+            {i > 0 && <div className="hairline ms-[60px]" />}
+            {row}
+          </React.Fragment>
+        ))}
+      </div>
+      {footer && <p className="label2 mt-2 px-3 text-[12px] leading-relaxed">{footer}</p>}
+    </section>
+  );
+}
+
+function SettingsRow({ as = "div", icon: Icon, tint, title, desc, value, valueTone, selected, onClick, children }) {
+  const Tag = as;
+  const interactive = as !== "div";
+  return (
+    <Tag
+      type={as === "button" ? "button" : undefined}
+      onClick={onClick}
+      className={`flex w-full items-center gap-3 px-4 py-3 text-right ${interactive ? "pressable cursor-pointer" : ""}`}
+    >
+      <span
+        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] text-white"
+        style={{ background: tint }}
+      >
+        <Icon className="h-[18px] w-[18px]" strokeWidth={1.8} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[15.5px] font-semibold">{title}</span>
+        {desc && <span className="label2 mt-0.5 block text-[12px] leading-snug">{desc}</span>}
+      </span>
+      {value && (
+        <span
+          className={`shrink-0 text-[13px] font-semibold ${
+            valueTone === "ok" ? "text-emerald-600" : valueTone === "warn" ? "text-amber-600" : "label2"
+          }`}
+        >
+          {value}
+        </span>
+      )}
+      {selected && <Check className="h-5 w-5 shrink-0 text-[var(--accent)]" strokeWidth={2.4} />}
+      {children}
+    </Tag>
+  );
+}
+
+// ==========================================
+// نافذة إضافة / تعديل مقطع قرآني (ورقةٌ سفليّة)
+// ==========================================
+function RakaFields({ n, title, surah, onSurah, start, setStart, end, setEnd, notes, setNotes, count, clearError }) {
+  const labelCls = "label2 mb-1.5 block px-1 text-[12px] font-semibold";
+  return (
+    <section className="card p-4">
+      <div className="mb-3 flex items-center gap-2.5">
+        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--accent)] text-[12px] font-bold text-[var(--on-accent)]">
+          {toArabicDigits(n)}
+        </span>
+        <h4 className="text-[15.5px] font-bold">{title}</h4>
+      </div>
+
+      <label className={labelCls}>
+        السورة <span className="font-normal">· عدد آياتها {toArabicDigits(count)}</span>
+      </label>
+      <select value={surah} onChange={(e) => onSurah(Number(e.target.value))} className="field">
+        {SURAHS_META.map((s) => (
+          <option key={s.number} value={s.number}>
+            {toArabicDigits(s.number)}. سورة {s.name}
+          </option>
+        ))}
+      </select>
+
+      <div className="mt-3 grid grid-cols-2 gap-3">
+        <div>
+          <label className={labelCls}>من آية</label>
+          <input
+            type="number"
+            inputMode="numeric"
+            min="1"
+            max={count || undefined}
+            value={start}
+            onChange={(e) => {
+              setStart(e.target.value);
+              clearError();
+            }}
+            className="field"
+          />
+        </div>
+        <div>
+          <label className={labelCls}>إلى آية</label>
+          <input
+            type="number"
+            inputMode="numeric"
+            min="1"
+            max={count || undefined}
+            value={end}
+            onChange={(e) => {
+              setEnd(e.target.value);
+              clearError();
+            }}
+            className="field"
+          />
+        </div>
+      </div>
+
+      <label className={`${labelCls} mt-3`}>ملاحظة المتشابهات / الوقف (اختياري)</label>
+      <input
+        type="text"
+        value={notes}
+        onChange={(e) => setNotes(e.target.value)}
+        placeholder="مثال: الانتباه للوقف أو متشابهات الآية…"
+        className="field !font-medium"
+      />
+    </section>
+  );
+}
+
 function SectionModal({ initialData, defaultPrayer, onClose, onSave }) {
   const [prayer, setPrayer] = useState(initialData?.prayer || defaultPrayer || "maghrib");
   const [status, setStatus] = useState(initialData?.status || "mastered");
@@ -2272,6 +2458,13 @@ function SectionModal({ initialData, defaultPrayer, onClose, onSave }) {
   const r1Count = getSurahAyahCount(r1Surah);
   const r2Count = getSurahAyahCount(r2Surah);
 
+  const pickSurah = (setSurah, setStart, setEnd) => (num) => {
+    setSurah(num);
+    setStart(1);
+    setEnd(Math.min(getSurahAyahCount(num) || 5, 15));
+    setFormError(null);
+  };
+
   const handleSubmit = (e) => {
     e.preventDefault();
     const s1 = Number(r1Start);
@@ -2286,7 +2479,7 @@ function SectionModal({ initialData, defaultPrayer, onClose, onSave }) {
       return;
     }
 
-    const payload = {
+    onSave({
       ...(initialData || {}),
       prayer,
       status,
@@ -2295,225 +2488,90 @@ function SectionModal({ initialData, defaultPrayer, onClose, onSave }) {
         startAyah: s1,
         endAyah: e1,
         notes: r1Notes.trim(),
-        estMinutes: calculateEstMinutes(Number(r1Surah), s1, e1)
+        estMinutes: calculateEstMinutes(Number(r1Surah), s1, e1),
       },
       raka2: {
         surah: Number(r2Surah),
         startAyah: s2,
         endAyah: e2,
         notes: r2Notes.trim(),
-        estMinutes: calculateEstMinutes(Number(r2Surah), s2, e2)
-      }
-    };
-    onSave(payload);
+        estMinutes: calculateEstMinutes(Number(r2Surah), s2, e2),
+      },
+    });
   };
 
+  const labelCls = "label2 mb-1.5 block px-1 text-[12px] font-semibold";
+
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 overflow-y-auto">
-      <div className="w-full max-w-xl rounded-2xl border-2 border-[var(--border)] bg-[var(--bg-card)] text-[var(--text-quran)] p-5 shadow-2xl space-y-4 my-auto">
-        <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
-          <h3 className="text-lg font-extrabold">
-            {initialData ? "تعديل مقطع قرآني" : "إضافة مقطع جديد للمحراب"}
-          </h3>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-main)]"
-          >
-            <X className="w-4 h-4" />
-          </button>
+    <Sheet title={initialData ? "تعديل المقطع" : "مقطع جديد"} onClose={onClose}>
+      <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4 pb-1">
+        <div>
+          <span className={labelCls}>الصلاة الجهرية</span>
+          <Segmented
+            ariaLabel="الصلاة"
+            value={prayer}
+            onChange={setPrayer}
+            options={PRAYER_TABS.map((t) => ({ id: t.id, label: t.label }))}
+          />
         </div>
 
-        <form onSubmit={handleSubmit} noValidate className="space-y-4 text-xs sm:text-sm">
-          {/* الصلاة ومستوى الإتقان */}
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block font-bold mb-1">الصلاة الجهرية:</label>
-              <select
-                value={prayer}
-                onChange={(e) => setPrayer(e.target.value)}
-                className="w-full p-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg-main)] font-bold"
-              >
-                <option value="maghrib">صلاة المغرب</option>
-                <option value="isha">صلاة العشاء</option>
-                <option value="fajr">صلاة الفجر</option>
-              </select>
-            </div>
+        <div>
+          <span className={labelCls}>مستوى الإتقان</span>
+          <Segmented
+            ariaLabel="مستوى الإتقان"
+            value={status}
+            onChange={setStatus}
+            options={Object.entries(STATUS_META).map(([id, m]) => ({ id, label: m.label, dot: m.dot }))}
+          />
+        </div>
 
-            <div>
-              <label className="block font-bold mb-1">مستوى الإتقان:</label>
-              <select
-                value={status}
-                onChange={(e) => setStatus(e.target.value)}
-                className="w-full p-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg-main)] font-bold"
-              >
-                <option value="mastered">🟢 متقن</option>
-                <option value="medium">🟡 متوسط</option>
-                <option value="review">🔴 يحتاج مراجعة</option>
-              </select>
-            </div>
-          </div>
+        <RakaFields
+          n={1}
+          title="الركعة الأولى"
+          surah={r1Surah}
+          onSurah={pickSurah(setR1Surah, setR1Start, setR1End)}
+          start={r1Start}
+          setStart={setR1Start}
+          end={r1End}
+          setEnd={setR1End}
+          notes={r1Notes}
+          setNotes={setR1Notes}
+          count={r1Count}
+          clearError={() => setFormError(null)}
+        />
+        <RakaFields
+          n={2}
+          title="الركعة الثانية"
+          surah={r2Surah}
+          onSurah={pickSurah(setR2Surah, setR2Start, setR2End)}
+          start={r2Start}
+          setStart={setR2Start}
+          end={r2End}
+          setEnd={setR2End}
+          notes={r2Notes}
+          setNotes={setR2Notes}
+          count={r2Count}
+          clearError={() => setFormError(null)}
+        />
 
-          {/* الركعة الأولى */}
-          <div className="p-3.5 rounded-xl border border-[var(--border)] bg-[var(--bg-main)] space-y-2.5">
-            <div className="font-extrabold text-[var(--accent)]">بيانات الركعة الأولى</div>
-            <div className="grid grid-cols-3 gap-2">
-              <div className="col-span-3 sm:col-span-1">
-                <label className="block text-xs mb-1">السورة:</label>
-                <select
-                  value={r1Surah}
-                  onChange={(e) => {
-                    const num = Number(e.target.value);
-                    setR1Surah(num);
-                    const meta = SURAHS_META.find((m) => m.number === num);
-                    setR1Start(1);
-                    setR1End(meta ? Math.min(meta.ayahsCount, 15) : 5);
-                    setFormError(null);
-                  }}
-                  className="w-full p-2 rounded-lg border border-[var(--border)] bg-[var(--bg-card)] font-bold"
-                >
-                  {SURAHS_META.map((s) => (
-                    <option key={s.number} value={s.number}>
-                      {s.number}. سورة {s.name}
-                    </option>
-                  ))}
-                </select>
-                <p className="mt-1 text-[11px] opacity-65">عدد آياتها: {toArabicDigits(r1Count)}</p>
-              </div>
-              <div>
-                <label className="block text-xs mb-1">من آية:</label>
-                <input
-                  type="number"
-                  min="1"
-                  max={r1Count || undefined}
-                  value={r1Start}
-                  onChange={(e) => {
-                    setR1Start(e.target.value);
-                    setFormError(null);
-                  }}
-                  className="w-full p-2 rounded-lg border border-[var(--border)] bg-[var(--bg-card)] font-bold"
-                />
-              </div>
-              <div>
-                <label className="block text-xs mb-1">إلى آية:</label>
-                <input
-                  type="number"
-                  min="1"
-                  max={r1Count || undefined}
-                  value={r1End}
-                  onChange={(e) => {
-                    setR1End(e.target.value);
-                    setFormError(null);
-                  }}
-                  className="w-full p-2 rounded-lg border border-[var(--border)] bg-[var(--bg-card)] font-bold"
-                />
-              </div>
-            </div>
-            <div>
-              <label className="block text-xs mb-1">ملاحظة المتشابهات / الوقف (اختياري):</label>
-              <input
-                type="text"
-                value={r1Notes}
-                onChange={(e) => setR1Notes(e.target.value)}
-                placeholder="مثال: الانتباه للوقف اللازم أو متشابهات الآية..."
-                className="w-full p-2 rounded-lg border border-[var(--border)] bg-[var(--bg-card)]"
-              />
-            </div>
-          </div>
+        {formError && (
+          <p
+            role="alert"
+            className="rounded-2xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-[13.5px] font-bold text-rose-600"
+          >
+            {formError}
+          </p>
+        )}
 
-          {/* الركعة الثانية */}
-          <div className="p-3.5 rounded-xl border border-[var(--border)] bg-[var(--bg-main)] space-y-2.5">
-            <div className="font-extrabold text-[var(--accent)]">بيانات الركعة الثانية</div>
-            <div className="grid grid-cols-3 gap-2">
-              <div className="col-span-3 sm:col-span-1">
-                <label className="block text-xs mb-1">السورة:</label>
-                <select
-                  value={r2Surah}
-                  onChange={(e) => {
-                    const num = Number(e.target.value);
-                    setR2Surah(num);
-                    const meta = SURAHS_META.find((m) => m.number === num);
-                    setR2Start(1);
-                    setR2End(meta ? Math.min(meta.ayahsCount, 15) : 5);
-                    setFormError(null);
-                  }}
-                  className="w-full p-2 rounded-lg border border-[var(--border)] bg-[var(--bg-card)] font-bold"
-                >
-                  {SURAHS_META.map((s) => (
-                    <option key={s.number} value={s.number}>
-                      {s.number}. سورة {s.name}
-                    </option>
-                  ))}
-                </select>
-                <p className="mt-1 text-[11px] opacity-65">عدد آياتها: {toArabicDigits(r2Count)}</p>
-              </div>
-              <div>
-                <label className="block text-xs mb-1">من آية:</label>
-                <input
-                  type="number"
-                  min="1"
-                  max={r2Count || undefined}
-                  value={r2Start}
-                  onChange={(e) => {
-                    setR2Start(e.target.value);
-                    setFormError(null);
-                  }}
-                  className="w-full p-2 rounded-lg border border-[var(--border)] bg-[var(--bg-card)] font-bold"
-                />
-              </div>
-              <div>
-                <label className="block text-xs mb-1">إلى آية:</label>
-                <input
-                  type="number"
-                  min="1"
-                  max={r2Count || undefined}
-                  value={r2End}
-                  onChange={(e) => {
-                    setR2End(e.target.value);
-                    setFormError(null);
-                  }}
-                  className="w-full p-2 rounded-lg border border-[var(--border)] bg-[var(--bg-card)] font-bold"
-                />
-              </div>
-            </div>
-            <div>
-              <label className="block text-xs mb-1">ملاحظة المتشابهات / الوقف (اختياري):</label>
-              <input
-                type="text"
-                value={r2Notes}
-                onChange={(e) => setR2Notes(e.target.value)}
-                placeholder="مثال: بيان الغنة أو موضع الوقف الحسن..."
-                className="w-full p-2 rounded-lg border border-[var(--border)] bg-[var(--bg-card)]"
-              />
-            </div>
-          </div>
-
-          {formError && (
-            <p
-              role="alert"
-              className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 font-bold text-rose-600"
-            >
-              {formError}
-            </p>
-          )}
-
-          <div className="flex items-center justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg-main)] font-bold"
-            >
-              إلغاء
-            </button>
-            <button
-              type="submit"
-              className="px-6 py-2.5 rounded-xl bg-[var(--accent)] text-white font-extrabold shadow-md"
-            >
-              حفظ المقطع في المحراب
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+        <div className="flex items-center gap-3 pt-1">
+          <button type="button" onClick={onClose} className="btn-tinted">
+            إلغاء
+          </button>
+          <button type="submit" className="btn-primary flex-1">
+            حفظ المقطع في المحراب
+          </button>
+        </div>
+      </form>
+    </Sheet>
   );
 }
