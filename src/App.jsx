@@ -1230,6 +1230,11 @@ export default function App() {
         colorScheme: "light"
       };
 
+  // تمرير القائمة لا ينتقل معك إلى شاشةٍ أخرى
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [activeScreen]);
+
   const screenTitle = { home: "محراب", history: "السجل", settings: "الإعدادات" }[activeScreen] || "محراب";
 
   // لون شريط حالة المتصفّح يتبع الوضع
@@ -1243,7 +1248,7 @@ export default function App() {
     <div
       dir="rtl"
       style={themeVars}
-      className="min-h-screen w-full select-none transition-colors duration-200 bg-[var(--bg-main)] text-[var(--text-quran)] font-sans"
+      className={`w-full select-none transition-colors duration-200 bg-[var(--bg-main)] text-[var(--text-quran)] font-sans ${activeScreen === "review" && activeSection ? "" : "min-h-screen"}`}
     >
       {/* أنماطٌ عامّة — الخطوط نفسها في src/index.css */}
       <style>{`
@@ -1326,10 +1331,9 @@ export default function App() {
           الشاشة (ب): شاشة عرض ومراجعة المقطع (التقسيم الثابت 100dvh)
           ========================================== */}
       {activeScreen === "review" && activeSection ? (
-        <div
-          className="flex w-full flex-col overflow-hidden bg-[var(--bg-main)]"
-          style={{ height: "100dvh", maxHeight: "100dvh" }}
-        >
+        // fixed: تثبَّت على الشاشة الفعليّة مهما كان تمرير الصفحة أو شريط عنوان المتصفّح
+        // (100dvh/100vh تختلف على الجوّال فكانت الشاشة تنزلق ويظهر فراغٌ أسفلها).
+        <div className="fixed inset-0 z-10 flex flex-col overflow-hidden bg-[var(--bg-main)]">
           {/* شريط علويّ زجاجيّ: رجوع · مستوى الإتقان · مشاركة وثيم */}
           <header className="glass-bar relative z-20 shrink-0 pt-[env(safe-area-inset-top)]">
             <div className="flex h-[52px] items-center justify-between gap-2 px-3">

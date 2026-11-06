@@ -63,7 +63,10 @@ function SvgPage({ pageNum, focus, onAyahTap, playingAyah }) {
     const vb = svgEl.viewBox && svgEl.viewBox.baseVal;
     if (!vb || !vb.width || !vb.height) return;
     const ratio = vb.width / vb.height;
-    const availW = box.clientWidth || host.clientWidth;
+    // العرض المتاح بعد حشوة الحاوية الأفقيّة (px-2)، وإلّا تجاوزت الصفحة حافّة الشاشة.
+    const cs = getComputedStyle(box);
+    const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+    const availW = (box.clientWidth || host.clientWidth) - padX;
     const availH = box.clientHeight;
     if (!availW || !availH) return;
     const w = Math.min(availW, availH * ratio);
@@ -182,7 +185,7 @@ export default function SectionMushaf({ surah, startAyah, endAyah, onAyahTap, pl
 
   // التعتيم الناعم: أيّ كلمةٍ خارج المقطع تصير 0.22 بشفافيةٍ متحرّكة.
   const css = `
-    .section-mushaf-svg svg { width: 100%; height: auto; display: block; }
+    .section-mushaf-svg svg { width: 100%; height: auto; display: block; margin-inline: auto; }
     .section-mushaf-svg svg path { fill: currentColor !important; }
     .section-mushaf-svg svg [data-surah][data-aya] { transition: opacity .3s ease; cursor: pointer; }
     .section-mushaf-svg svg .mushaf-dim { opacity: .22; }
