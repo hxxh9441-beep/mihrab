@@ -4,7 +4,7 @@
 //     فأيّ نشرٍ جديدٍ يظهر من أوّل فتحٍ متّصل — لا يعلق المستخدم على نسخةٍ قديمةٍ للأبد.
 //  ٣) لا يُخزَّن ردٌّ فاشلٌ أبداً (404/500/انقطاع) — وإلّا بقيت آيةٌ أو صفحةٌ معطوبةً دائماً.
 
-const SHELL_CACHE = 'mihrab-shell-v3';   // index.html + /assets/ + manifest + الخطوط + الأيقونات + بيانات المصحف
+const SHELL_CACHE = 'mihrab-shell-v4';   // index.html + /assets/ + manifest + الخطوط + الأيقونات + بيانات المصحف
 const PAGES_CACHE = 'mihrab-pages-v1';   // صفحات SVG — تُخزَّن عند أوّل عرضٍ لكلّ صفحة
 const AUDIO_CACHE = 'mihrab-audio-v2';   // v1 القديم قد يحوي ردوداً فاشلةً مخزّنة — يُحذف بالتفعيل
 const KNOWN_CACHES = [SHELL_CACHE, PAGES_CACHE, AUDIO_CACHE];
