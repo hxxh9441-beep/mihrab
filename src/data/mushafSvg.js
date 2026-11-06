@@ -38,11 +38,15 @@ export function cachedPageSvg(pageNum) {
 const BBOX_MARGIN_Y = 4;
 const BBOX_MARGIN_X = 7.36;
 
-// عناصر الترويسة/الهامش/رقم الصفحة — تُستثنى من حساب صندوق القصّ (تُقصّ عمليًّا).
-const EXCLUDED_SELECTOR =
-  '[data-type="juz-star"], [data-type="sajda-mehrab"], [id^="md-sajda-line-"], ' +
-  '[id*="margin-juz"], [id*="margin-sajda"], [id*="margin-sakta"], ' +
+// عناصر غير قرآنيّةٍ تُخفى تماماً: ترويسة اسم السورة واسم الجزء، رقم الصفحة، علامات الحزب
+// (۞ داخل السطر وعلامة الهامش)، وملاحظات الهامش (سجدة/سكتة). لا تحمل أيّ كلمةٍ من الآيات.
+const HIDDEN_SELECTOR =
+  '[data-type="juz-star"], [id*="margin-juz"], [id*="margin-sajda"], [id*="margin-sakta"], ' +
   '[id*="header-surah-name"], [id*="header-juz-name"], [id*="non-quranic-page-number"]';
+
+// علامة السجدة (۩) وخطّها تبقيان ظاهرتين (من علامات المصحف في السطر) لكن لا تدخلان حساب
+// صندوق القصّ، فلا تُزحزحان التوسيط.
+const MEASURE_EXCLUDED_SELECTOR = '[data-type="sajda-mehrab"], [id^="md-sajda-line-"]';
 
 /**
  * يضبط viewBox الصفحة على صندوق النصّ القرآنيّ الحقيقيّ (getBBox فعليّ، لا تقريب).
@@ -59,7 +63,10 @@ export function cropSvgViewBox(svgEl, opts = {}) {
       });
     }
 
-    const excluded = svgEl.querySelectorAll(EXCLUDED_SELECTOR);
+    svgEl.querySelectorAll(HIDDEN_SELECTOR).forEach((el) => {
+      el.style.display = 'none';
+    });
+    const excluded = svgEl.querySelectorAll(MEASURE_EXCLUDED_SELECTOR);
     const prevDisplay = [];
     excluded.forEach((el) => {
       prevDisplay.push(el.style.display);
