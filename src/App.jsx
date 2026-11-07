@@ -2480,7 +2480,8 @@ function detectPlatform() {
 
 function InstallGuide({ onClose }) {
   const plat = useMemo(detectPlatform, []);
-  const [tab, setTab] = useState(plat.ios ? "ios" : "android");
+  // الخطوات تُعرض لنوع جهاز المستخدم فقط (آيفون/آيباد ⇒ آيفون، غيره ⇒ أندرويد/كروم).
+  const tab = plat.ios ? "ios" : "android";
   const secure = typeof window !== "undefined" && window.isSecureContext;
 
   const Step = ({ n, children }) => (
@@ -2501,16 +2502,6 @@ function InstallGuide({ onClose }) {
   return (
     <Sheet title="تثبيت محراب" onClose={onClose}>
       <div className="flex flex-col gap-4 pb-1">
-        <Segmented
-          ariaLabel="نوع الجهاز"
-          value={tab}
-          onChange={setTab}
-          options={[
-            { id: "ios", label: "آيفون / آيباد" },
-            { id: "android", label: "أندرويد" },
-          ]}
-        />
-
         {tab === "ios" ? (
           <ol className="card flex flex-col gap-4 p-4">
             {plat.nonSafariIos && (
