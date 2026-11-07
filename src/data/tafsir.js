@@ -10,7 +10,7 @@ export function loadTafsir(surah) {
   if (!cache.has(n)) {
     cache.set(
       n,
-      fetch(`/data/tafsir/${n}.json`)
+      fetch(`./data/tafsir/${n}.json`)
         .then((r) => {
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
           return r.json();

@@ -4,28 +4,30 @@
 //     فأيّ نشرٍ جديدٍ يظهر من أوّل فتحٍ متّصل — لا يعلق المستخدم على نسخةٍ قديمةٍ للأبد.
 //  ٣) لا يُخزَّن ردٌّ فاشلٌ أبداً (404/500/انقطاع) — وإلّا بقيت آيةٌ أو صفحةٌ معطوبةً دائماً.
 
-const SHELL_CACHE = 'mihrab-shell-v5';   // index.html + /assets/ + manifest + الخطوط + الأيقونات + بيانات المصحف
+const SHELL_CACHE = 'mihrab-shell-v6';   // index.html + assets/ + manifest + الخطوط + الأيقونات + بيانات المصحف
 const PAGES_CACHE = 'mihrab-pages-v1';   // صفحات SVG — تُخزَّن عند أوّل عرضٍ لكلّ صفحة
 const AUDIO_CACHE = 'mihrab-audio-v2';   // v1 القديم قد يحوي ردوداً فاشلةً مخزّنة — يُحذف بالتفعيل
 const KNOWN_CACHES = [SHELL_CACHE, PAGES_CACHE, AUDIO_CACHE];
 
-const INDEX_URL = '/index.html';
+// المشروع قد يُستضاف على مسارٍ فرعيٍّ (مثل github.io/mihrab/) — كلّ المسارات نسبةً إلى نطاق العامل.
+const SCOPE = new URL('./', self.location).pathname;
+const INDEX_URL = SCOPE + 'index.html';
 const CORE_ASSETS = [
-  '/manifest.json',
-  '/data/mushaf-pages.json',
-  '/fonts/noto-naskh-arabic-arabic.woff2',
-  '/fonts/noto-naskh-arabic-latin.woff2',
-  '/fonts/noto-sans-arabic-arabic.woff2',
-  '/fonts/noto-sans-arabic-latin.woff2',
-  '/fonts/amiri-quran-arabic.woff2',
-  '/fonts/amiri-quran-latin.woff2',
-  '/fonts/kfgqpc-uthmanic-hafs.woff2',
-  '/icons/icon-192.png',
-  '/icons/icon-512.png',
-  '/icons/icon-maskable-512.png',
-  '/icons/apple-touch-icon.png',
-  '/icons/favicon-64.png',
-];
+  'manifest.json',
+  'data/mushaf-pages.json',
+  'fonts/noto-naskh-arabic-arabic.woff2',
+  'fonts/noto-naskh-arabic-latin.woff2',
+  'fonts/noto-sans-arabic-arabic.woff2',
+  'fonts/noto-sans-arabic-latin.woff2',
+  'fonts/amiri-quran-arabic.woff2',
+  'fonts/amiri-quran-latin.woff2',
+  'fonts/kfgqpc-uthmanic-hafs.woff2',
+  'icons/icon-192.png',
+  'icons/icon-512.png',
+  'icons/icon-maskable-512.png',
+  'icons/apple-touch-icon.png',
+  'icons/favicon-64.png',
+].map((p) => SCOPE + p);
 const NAV_TIMEOUT_MS = 4000;
 
 /** يستخرج ملفّات /assets/ المُشار إليها في index.html (أسماؤها تتغيّر مع كلّ بناء). */
@@ -33,7 +35,7 @@ function assetUrlsFromHtml(html) {
   const urls = new Set();
   const re = /(?:src|href)=["']([^"']*\/assets\/[^"']+)["']/g;
   let m;
-  while ((m = re.exec(html))) urls.add(new URL(m[1], self.location.origin).pathname);
+  while ((m = re.exec(html))) urls.add(new URL(m[1], self.registration.scope).pathname);
   return [...urls];
 }
 
@@ -52,7 +54,7 @@ async function cacheShell(html) {
   const keep = new Set(assets);
   for (const req of await cache.keys()) {
     const path = new URL(req.url).pathname;
-    if (path.startsWith('/assets/') && !keep.has(path)) await cache.delete(req);
+    if (path.startsWith(SCOPE + 'assets/') && !keep.has(path)) await cache.delete(req);
   }
 }
 
@@ -125,9 +127,9 @@ self.addEventListener('fetch', (e) => {
   }
 
   if (url.origin === self.location.origin) {
-    if (url.pathname.startsWith('/assets/') || CORE_ASSETS.includes(url.pathname)) {
+    if (url.pathname.startsWith(SCOPE + 'assets/') || CORE_ASSETS.includes(url.pathname)) {
       e.respondWith(cacheFirst(request, SHELL_CACHE));
-    } else if (url.pathname.startsWith('/mushaf-svg/') || url.pathname.startsWith('/data/tafsir/')) {
+    } else if (url.pathname.startsWith(SCOPE + 'mushaf-svg/') || url.pathname.startsWith(SCOPE + 'data/tafsir/')) {
       e.respondWith(cacheFirst(request, PAGES_CACHE));
     }
     return;

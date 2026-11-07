@@ -21,7 +21,7 @@ const svgCache = new Map();
 export async function fetchPageSvg(pageNum) {
   const key = pad3(pageNum);
   if (svgCache.has(key)) return svgCache.get(key);
-  const res = await fetch(`/mushaf-svg/${key}.svg`);
+  const res = await fetch(`./mushaf-svg/${key}.svg`);
   if (!res.ok) throw new Error(`تعذّر تحميل صفحة SVG رقم ${pageNum}`);
   const text = await res.text();
   svgCache.set(key, text);

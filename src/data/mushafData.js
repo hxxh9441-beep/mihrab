@@ -67,7 +67,7 @@ function stripBasmalah(t) {
 export async function loadMushaf() {
   if (cache) return cache;
   if (inflight) return inflight;
-  inflight = fetch('/data/mushaf-pages.json')
+  inflight = fetch('./data/mushaf-pages.json')
     .then((r) => {
       if (!r.ok) throw new Error('فشل تحميل بيانات المصحف');
       return r.json();
