@@ -32,6 +32,8 @@ import {
   Mic,
   Lightbulb,
   MoreHorizontal,
+  MoreVertical,
+  Smartphone,
   ChevronRight,
   ChevronDown
 } from 'lucide-react';
@@ -1170,6 +1172,52 @@ export default function App() {
     showToast("تم استيراد بيانات المحراب بنجاح!");
   };
 
+  // ===== تثبيت التطبيق (PWA) =====
+  // أندرويد/كروم: حدث beforeinstallprompt يتيح تثبيتاً حقيقيّاً بضغطةٍ واحدة.
+  // آيفون: لا يوجد تثبيتٌ برمجيّ — نعرض خطوات «إضافة إلى الشاشة الرئيسية».
+  // لا يصل الحدث على http بعنوانٍ غير localhost (يلزم HTTPS)، فنعرض الخطوات اليدويّة بدلاً منه.
+  const [installEvent, setInstallEvent] = useState(null);
+  const [installGuide, setInstallGuide] = useState(false);
+  const [installedApp, setInstalledApp] = useState(() => {
+    try {
+      return window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    const onPrompt = (e) => {
+      e.preventDefault();
+      setInstallEvent(e);
+    };
+    const onInstalled = () => {
+      setInstalledApp(true);
+      setInstallEvent(null);
+      setInstallGuide(false);
+    };
+    window.addEventListener("beforeinstallprompt", onPrompt);
+    window.addEventListener("appinstalled", onInstalled);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onPrompt);
+      window.removeEventListener("appinstalled", onInstalled);
+    };
+  }, []);
+
+  const handleInstall = async () => {
+    if (!installEvent) {
+      setInstallGuide(true);
+      return;
+    }
+    try {
+      await installEvent.prompt();
+      const { outcome } = await installEvent.userChoice;
+      if (outcome === "accepted") showToast("جارٍ تثبيت التطبيق…");
+    } catch {
+      setInstallGuide(true);
+    }
+    setInstallEvent(null); // الحدث يُستعمل مرّةً واحدة
+  };
+
   // ===== إدارة البيانات =====
   const [confirmWipe, setConfirmWipe] = useState(false);
   const [cacheUsage, setCacheUsage] = useState(null); // بايت، أو null إن لم يُدعَم
@@ -1923,6 +1971,28 @@ export default function App() {
             {/* ===== الإعدادات ===== */}
             {activeScreen === "settings" && (
               <div className="rise-in flex flex-col gap-6">
+                <SettingsGroup
+                  title="التطبيق"
+                  footer={
+                    installedApp
+                      ? "التطبيق مثبّتٌ على جهازك ويعمل في نافذةٍ مستقلّة."
+                      : "ثبّته ليظهر أيقونةً على الشاشة الرئيسية ويفتح كتطبيقٍ مستقلّ بلا شريط المتصفّح."
+                  }
+                >
+                  <SettingsRow
+                    as={installedApp ? "div" : "button"}
+                    icon={Smartphone}
+                    tint="#8A5A2B"
+                    title="تثبيت التطبيق"
+                    desc={installedApp ? undefined : "على الشاشة الرئيسية كاختصارٍ أو تطبيق"}
+                    value={installedApp ? "مثبّت" : undefined}
+                    valueTone={installedApp ? "ok" : undefined}
+                    onClick={installedApp ? undefined : handleInstall}
+                  >
+                    {!installedApp && <ChevronLeft className="label2 h-4 w-4 shrink-0" />}
+                  </SettingsRow>
+                </SettingsGroup>
+
                 <SettingsGroup title="النظام" footer="كلّ بياناتك محفوظةٌ على جهازك فقط، ولا يحتاج التطبيق إلى خادمٍ أو حساب.">
                   <SettingsRow
                     icon={Eye}
@@ -2146,6 +2216,9 @@ export default function App() {
           نهائياً ولا يمكن التراجع عن ذلك.
         </AlertDialog>
       )}
+
+      {/* خطوات التثبيت اليدويّة (آيفون، أو متصفّحٌ لا يدعم التثبيت المباشر) */}
+      {installGuide && <InstallGuide onClose={() => setInstallGuide(false)} />}
 
       {/* تأكيد حذف كل البيانات */}
       {confirmWipe && (
@@ -2391,6 +2464,93 @@ function SettingsRow({ as = "div", icon: Icon, tint, title, desc, value, valueTo
       {selected && <Check className="h-5 w-5 shrink-0 text-[var(--accent)]" strokeWidth={2.4} />}
       {children}
     </Tag>
+  );
+}
+
+// ==========================================
+// خطوات تثبيت التطبيق على الشاشة الرئيسية
+// ==========================================
+function detectPlatform() {
+  const ua = navigator.userAgent || "";
+  // iPadOS الحديث يعرّف نفسه كـ Mac مع شاشة لمس
+  const ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const nonSafariIos = ios && /CriOS|FxiOS|EdgiOS|OPiOS|DuckDuckGo/.test(ua);
+  return { ios, nonSafariIos, android: /Android/.test(ua) };
+}
+
+function InstallGuide({ onClose }) {
+  const plat = useMemo(detectPlatform, []);
+  const [tab, setTab] = useState(plat.ios ? "ios" : "android");
+  const secure = typeof window !== "undefined" && window.isSecureContext;
+
+  const Step = ({ n, children }) => (
+    <li className="flex items-start gap-3">
+      <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[13px] font-bold text-[var(--on-accent)]">
+        {toArabicDigits(n)}
+      </span>
+      <span className="min-w-0 flex-1 text-[15px] leading-relaxed">{children}</span>
+    </li>
+  );
+  const Key = ({ icon: Icon, children }) => (
+    <span className="mx-0.5 inline-flex items-center gap-1 rounded-lg bg-[var(--fill)] px-2 py-0.5 align-middle text-[13.5px] font-bold">
+      {Icon && <Icon className="h-4 w-4 text-[var(--accent)]" strokeWidth={2} />}
+      {children}
+    </span>
+  );
+
+  return (
+    <Sheet title="تثبيت محراب" onClose={onClose}>
+      <div className="flex flex-col gap-4 pb-1">
+        <Segmented
+          ariaLabel="نوع الجهاز"
+          value={tab}
+          onChange={setTab}
+          options={[
+            { id: "ios", label: "آيفون / آيباد" },
+            { id: "android", label: "أندرويد" },
+          ]}
+        />
+
+        {tab === "ios" ? (
+          <ol className="card flex flex-col gap-4 p-4">
+            {plat.nonSafariIos && (
+              <li className="rounded-2xl bg-amber-500/15 px-3 py-2 text-[13.5px] font-semibold text-amber-700">
+                أنت تستخدم متصفّحاً غير Safari. افتح الرابط في <b>Safari</b> أوّلاً — التثبيت على الآيفون يعمل منه وحده.
+              </li>
+            )}
+            <Step n={1}>
+              اضغط زرّ المشاركة <Key icon={Share2}>مشاركة</Key> في شريط Safari السفليّ
+              (أو أعلى الشاشة في الآيباد).
+            </Step>
+            <Step n={2}>
+              مرّر القائمة واختر <Key icon={Plus}>إضافة إلى الشاشة الرئيسية</Key>
+            </Step>
+            <Step n={3}>
+              اضغط <Key>إضافة</Key> أعلى الشاشة. ستجد أيقونة «محراب» بين تطبيقاتك.
+            </Step>
+          </ol>
+        ) : (
+          <ol className="card flex flex-col gap-4 p-4">
+            <Step n={1}>
+              اضغط قائمة المتصفّح <Key icon={MoreVertical}>⋮</Key> (أعلى الشاشة أو أسفلها بحسب المتصفّح).
+            </Step>
+            <Step n={2}>
+              اختر <Key icon={Download}>تثبيت التطبيق</Key> أو <Key icon={Plus}>إضافة إلى الشاشة الرئيسية</Key>.
+            </Step>
+            <Step n={3}>
+              اضغط <Key>تثبيت</Key> أو <Key>إضافة</Key> لتأكيد. ستظهر أيقونة «محراب» على الشاشة الرئيسية.
+            </Step>
+          </ol>
+        )}
+
+        {!secure && (
+          <p className="rounded-2xl bg-[var(--fill)] px-4 py-3 text-[13px] leading-relaxed">
+            <b>ملاحظة:</b> هذا الرابط غير مؤمَّن (http)، فيُضاف كاختصارٍ للموقع. التثبيت الكامل كتطبيقٍ يعمل بلا
+            إنترنت يحتاج رابطاً بـ HTTPS.
+          </p>
+        )}
+      </div>
+    </Sheet>
   );
 }
 
