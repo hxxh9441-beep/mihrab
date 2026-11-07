@@ -10,7 +10,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import AYAH_PAGE_INDEX from '../data/ayah-page-index.json';
 import { toArabicDigits } from '../data/mushafData';
-import { cachedPageSvg, fetchPageSvg, cropSvgViewBox, applySectionDim, ayahSelector } from '../data/mushafSvg';
+import { cachedPageSvg, fetchPageSvg, cropSvgViewBox, applySectionDim, ayahSelector, findWordAtPoint, paintAyahBand, clearAyahBand } from '../data/mushafSvg';
 
 /** صفحات السورة من أوّل آية المقطع إلى آخرها (قد يمتدّ المقطع على صفحتين). */
 function pagesForRange(surah, startAyah, endAyah) {
@@ -82,10 +82,12 @@ function SvgPage({ pageNum, focus, onAyahTap, playingAyah }) {
     applySectionDim(el, focus);
     // فيضٌ/تمييز الآية الجاري تشغيلها
     el.querySelectorAll('.mushaf-playing').forEach((n) => n.classList.remove('mushaf-playing'));
+    clearAyahBand(el, 'play');
     if (playingAyah != null) {
       el.querySelectorAll(ayahSelector(focus.surah, playingAyah)).forEach((n) =>
         n.classList.add('mushaf-playing'),
       );
+      paintAyahBand(el, focus.surah, playingAyah, 'play');
     }
     fitToBox();
   }, [svg, focus, playingAyah]);
@@ -97,7 +99,9 @@ function SvgPage({ pageNum, focus, onAyahTap, playingAyah }) {
   }, []);
 
   const handleClick = (e) => {
-    const wordEl = e.target.closest('[data-surah][data-aya]');
+    const wordEl =
+      e.target.closest?.('[data-surah][data-aya]') ||
+      findWordAtPoint(hostRef.current, e.clientX, e.clientY);
     if (!wordEl) return;
     const s = Number(wordEl.getAttribute('data-surah'));
     const a = Number(wordEl.getAttribute('data-aya'));
@@ -189,8 +193,8 @@ export default function SectionMushaf({ surah, startAyah, endAyah, onAyahTap, pl
     .section-mushaf-svg svg [data-surah][data-aya] { transition: opacity .3s ease; cursor: pointer; }
     .section-mushaf-svg svg .mushaf-dim { opacity: .22; }
     .section-mushaf-svg svg .mushaf-in-range { opacity: 1; }
-    .section-mushaf-svg svg .mushaf-playing path { fill: var(--accent) !important; }
     .section-mushaf-svg svg .mushaf-playing { opacity: 1 !important; }
+    .section-mushaf-svg svg .mushaf-band rect { fill: var(--accent); opacity: 0.26; }
   `;
 
   if (!pages.length) {

@@ -127,7 +127,7 @@ self.addEventListener('fetch', (e) => {
   if (url.origin === self.location.origin) {
     if (url.pathname.startsWith('/assets/') || CORE_ASSETS.includes(url.pathname)) {
       e.respondWith(cacheFirst(request, SHELL_CACHE));
-    } else if (url.pathname.startsWith('/mushaf-svg/')) {
+    } else if (url.pathname.startsWith('/mushaf-svg/') || url.pathname.startsWith('/data/tafsir/')) {
       e.respondWith(cacheFirst(request, PAGES_CACHE));
     }
     return;

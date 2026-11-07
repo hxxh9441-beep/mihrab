@@ -46,7 +46,7 @@ const HIDDEN_SELECTOR =
 
 // علامة السجدة (۩) وخطّها تبقيان ظاهرتين (من علامات المصحف في السطر) لكن لا تدخلان حساب
 // صندوق القصّ، فلا تُزحزحان التوسيط.
-const MEASURE_EXCLUDED_SELECTOR = '[data-type="sajda-mehrab"], [id^="md-sajda-line-"]';
+const MEASURE_EXCLUDED_SELECTOR = '[data-type="sajda-mehrab"], [id^="md-sajda-line-"], [data-band-layer]';
 
 /**
  * يضبط viewBox الصفحة على صندوق النصّ القرآنيّ الحقيقيّ (getBBox فعليّ، لا تقريب).
@@ -152,4 +152,92 @@ export function applySectionDim(svgEl, range) {
 export function prepareSvgPage(svgEl, opts = {}) {
   cropSvgViewBox(svgEl, { hideSurahNameLines: opts.hideSurahNameLines });
   if (opts.focus) applySectionDim(svgEl, opts.focus);
+}
+
+/**
+ * أقرب كلمةٍ (عنصر [data-surah][data-aya]) لنقطةٍ على الشاشة.
+ *
+ * SVG لا يستقبل النقر إلا على الأجزاء المرسومة فعلاً من الحرف (visiblePainted)، فالنقر بين
+ * الحروف أو الكلمات أو فوق السطر لا يصل لأيّ عنصر — كانت ٨٪ فقط من النقرات داخل النصّ تُصيب.
+ * هنا نحسب المسافة من النقطة إلى مستطيل كل كلمةٍ؛ داخل المستطيل ⇒ المسافة ٠ (الأقرب لمركزها
+ * يفوز عند التقاطع بين مستطيلات الكلمات)، ومن خارجه الأقرب بشرط ألّا يبعد أكثر من maxDist.
+ *
+ * @param {Element} root عنصر SVG (أو حاويته)
+ * @param {number} maxDist أقصى بعدٍ مقبولٍ بالبكسل
+ * @returns {Element|null}
+ */
+export function findWordAtPoint(root, clientX, clientY, maxDist = 16) {
+  if (!root) return null;
+  let best = null;
+  let bestD = Infinity;
+  let bestC = Infinity;
+  root.querySelectorAll('[data-surah][data-aya]').forEach((el) => {
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return; // مخفيٌّ (علامة الحزب…)
+    const dx = Math.max(r.left - clientX, 0, clientX - r.right);
+    const dy = Math.max(r.top - clientY, 0, clientY - r.bottom);
+    const d = Math.hypot(dx, dy);
+    const c = Math.hypot(r.left + r.width / 2 - clientX, r.top + r.height / 2 - clientY);
+    if (d < bestD || (d === bestD && c < bestC)) {
+      best = el;
+      bestD = d;
+      bestC = c;
+    }
+  });
+  return bestD <= maxDist ? best : null;
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/** يمسح شريط التظليل من نوعٍ معيّن ('tap' للآية المضغوطة، 'play' للآية الجارية). */
+export function clearAyahBand(svgEl, kind) {
+  svgEl?.querySelector(`[data-band-layer="${kind}"]`)?.remove();
+}
+
+/**
+ * يرسم شريطاً ملوّناً شفّافاً خلف سطور الآية — تظليلٌ حقيقيٌّ كما في المصاحف الإلكترونيّة، بدل
+ * الاكتفاء بتغيير لون الحرف (كان خفيّاً على النصّ الأسود). لكلّ سطرٍ تقع فيه كلماتُ الآية
+ * مستطيلٌ يمتدّ من أوّل كلمةٍ منها إلى آخرها وبارتفاع السطر. يُرسم في طبقةٍ خلف النصّ.
+ * (ملفّات SVG بلا transform، فإحداثيّات getBBox للكلمة والسطر في فضاءٍ واحد.)
+ */
+export function paintAyahBand(svgEl, surah, ayah, kind = 'tap') {
+  if (!svgEl) return;
+  clearAyahBand(svgEl, kind);
+  const words = [...svgEl.querySelectorAll(ayahSelector(surah, ayah))];
+  if (!words.length) return;
+
+  const byLine = new Map();
+  for (const w of words) {
+    const line = w.closest('g[id^="md-line-"]');
+    if (!line || !w.getBoundingClientRect().width) continue;
+    if (!byLine.has(line)) byLine.set(line, []);
+    byLine.get(line).push(w);
+  }
+
+  const layer = document.createElementNS(SVG_NS, 'g');
+  layer.setAttribute('data-band-layer', kind);
+  layer.setAttribute('class', `mushaf-band mushaf-band-${kind}`);
+  layer.setAttribute('pointer-events', 'none');
+  const PAD_X = 2.2;
+  const PAD_Y = 1.2;
+  for (const [line, ws] of byLine) {
+    const lb = line.getBBox();
+    let x0 = Infinity;
+    let x1 = -Infinity;
+    for (const w of ws) {
+      const b = w.getBBox();
+      x0 = Math.min(x0, b.x);
+      x1 = Math.max(x1, b.x + b.width);
+    }
+    const r = document.createElementNS(SVG_NS, 'rect');
+    r.setAttribute('x', x0 - PAD_X);
+    r.setAttribute('y', lb.y - PAD_Y);
+    r.setAttribute('width', x1 - x0 + PAD_X * 2);
+    r.setAttribute('height', lb.height + PAD_Y * 2);
+    r.setAttribute('rx', 3);
+    layer.appendChild(r);
+  }
+  // خلف كلّ شيء: قبل أوّل عنصرٍ مرسوم (بعد title/desc)
+  const firstDrawn = [...svgEl.children].find((c) => c.tagName === 'g');
+  svgEl.insertBefore(layer, firstDrawn || null);
 }

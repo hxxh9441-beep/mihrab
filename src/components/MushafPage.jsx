@@ -7,7 +7,7 @@
 //   • آخِر صفحةٍ تُحفظ في localStorage فيعود القارئ حيث ترك.
 // منقولٌ من MushafReader.tsx + الدوالّ المشتركة من MushafView.tsx (مشروع quran-circle).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, List, Search, X } from 'lucide-react';
+import { BookOpen, List, Pause, Play, Search, X } from 'lucide-react';
 import {
   BASMALAH,
   LINES_PER_PAGE,
@@ -17,7 +17,8 @@ import {
   surahsStartingInside,
   toArabicDigits,
 } from '../data/mushafData';
-import { cachedPageSvg, fetchPageSvg, cropSvgViewBox, ayahSelector } from '../data/mushafSvg';
+import TafsirSheet from './TafsirSheet';
+import { cachedPageSvg, fetchPageSvg, cropSvgViewBox, ayahSelector, findWordAtPoint, paintAyahBand, clearAyahBand } from '../data/mushafSvg';
 import { AYAH_RECITERS, DEFAULT_RECITER_ID, resolveAyahReciterId } from '../data/reciters';
 import NowPlayingBar from './NowPlayingBar';
 export {
@@ -467,7 +468,7 @@ function ayahAudioUrl(surah, ayah, reciterId) {
   return `https://everyayah.com/data/${reciterId}/${s}${a}.mp3`;
 }
 
-function MushafSvgPage({ pageNum, onFailed, nowPlayingKey, onPlay, onAyahsDiscovered }) {
+function MushafSvgPage({ pageNum, onFailed, nowPlayingKey, onPlay, onTafsir, onAyahsDiscovered }) {
   const [svg, setSvg] = useState(() => cachedPageSvg(pageNum) ?? null);
   const hostRef = useRef(null);
   // نافذة الخيارات: {x,y (نسبة%ً داخل الحاوية)، surah, ayah} أو null.
@@ -477,6 +478,7 @@ function MushafSvgPage({ pageNum, onFailed, nowPlayingKey, onPlay, onAyahsDiscov
     hostRef.current
       ?.querySelectorAll('.mushaf-ayah-active')
       .forEach((el) => el.classList.remove('mushaf-ayah-active'));
+    clearAyahBand(hostRef.current?.querySelector('svg'), 'tap');
   }, []);
 
   const highlightAyah = useCallback((surah, ayah) => {
@@ -484,14 +486,19 @@ function MushafSvgPage({ pageNum, onFailed, nowPlayingKey, onPlay, onAyahsDiscov
     hostRef.current
       ?.querySelectorAll(ayahSelector(surah, ayah))
       .forEach((el) => el.classList.add('mushaf-ayah-active'));
+    paintAyahBand(hostRef.current?.querySelector('svg'), surah, ayah, 'tap');
   }, [clearHighlight]);
 
   // الضغط على كلمةٍ (تحمل data-surah/data-aya) يفتح قائمة خياراتٍ عندها، ولا يُبدِّل
   // الوضع الغامر (نوقف انتشار الحدث لأعلى صريحاً).
   const handleWordClick = useCallback(
     (e) => {
-      const wordEl = e.target.closest('[data-surah][data-aya]');
-      if (!wordEl || !hostRef.current) return;
+      if (!hostRef.current) return;
+      // نقرةٌ مباشرةٌ على الحرف تكفي، وإلّا فأقرب كلمةٍ للنقطة (النقر بين الحروف شائع).
+      const wordEl =
+        e.target.closest?.('[data-surah][data-aya]') ||
+        findWordAtPoint(hostRef.current, e.clientX, e.clientY);
+      if (!wordEl) return;
       e.stopPropagation();
       const surah = wordEl.getAttribute('data-surah');
       const ayah = wordEl.getAttribute('data-aya');
@@ -503,6 +510,7 @@ function MushafSvgPage({ pageNum, onFailed, nowPlayingKey, onPlay, onAyahsDiscov
         ayah,
         xPct: ((wordRect.left + wordRect.width / 2 - hostRect.left) / hostRect.width) * 100,
         yPct: ((wordRect.top - hostRect.top) / hostRect.height) * 100,
+        yBotPct: ((wordRect.bottom - hostRect.top) / hostRect.height) * 100,
       });
     },
     [highlightAyah],
@@ -561,11 +569,13 @@ function MushafSvgPage({ pageNum, onFailed, nowPlayingKey, onPlay, onAyahsDiscov
     const svgEl = hostRef.current?.querySelector('svg');
     if (!svgEl) return;
     svgEl.querySelectorAll('.mushaf-now-playing').forEach((el) => el.classList.remove('mushaf-now-playing'));
+    clearAyahBand(svgEl, 'play');
     if (nowPlayingKey) {
       const [s, a] = nowPlayingKey.split(':');
       svgEl.querySelectorAll(ayahSelector(s, a)).forEach((el) =>
         el.classList.add('mushaf-now-playing'),
       );
+      paintAyahBand(svgEl, s, a, 'play');
     }
   }, [svg, nowPlayingKey]);
 
@@ -601,23 +611,45 @@ function MushafSvgPage({ pageNum, onFailed, nowPlayingKey, onPlay, onAyahsDiscov
             }}
           />
           <div
-            className="absolute z-20 flex min-w-[9rem] -translate-x-1/2 flex-col gap-0.5 rounded-xl border border-[var(--border)] bg-[var(--bg-card)] p-1.5 text-sm font-bold shadow-xl"
-            style={{ left: `${ayahMenu.xPct}%`, top: `${Math.max(0, ayahMenu.yPct - 2)}%` }}
+            role="menu"
+            className="dialog-panel glass-strong absolute z-20 flex min-w-[11rem] -translate-x-1/2 flex-col overflow-hidden rounded-2xl text-[14.5px] font-semibold shadow-[0_16px_40px_-10px_rgba(0,0,0,0.4)]"
+            // فوق الكلمة المنقورة كي لا تحجبها، وتحتها إن كانت قرب أعلى الصفحة.
+            style={{
+              left: `${Math.min(78, Math.max(22, ayahMenu.xPct))}%`,
+              ...(ayahMenu.yPct > 24
+                ? { top: `${ayahMenu.yPct}%`, transform: 'translate(-50%, calc(-100% - 10px))' }
+                : { top: `${ayahMenu.yBotPct}%`, transform: 'translate(-50%, 10px)' }),
+            }}
             onClick={(e) => e.stopPropagation()}
           >
             <button
               type="button"
+              role="menuitem"
               onClick={handlePlayClick}
-              className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[var(--accent)] transition hover:bg-[var(--bg-main)]"
+              className="pressable flex h-12 items-center gap-3 px-4 text-right text-[var(--accent)]"
             >
-              {nowPlayingKey === `${Number(ayahMenu.surah)}:${Number(ayahMenu.ayah)}` ? '⏸ إيقاف التلاوة' : '▶ تشغيل التلاوة'}
+              {nowPlayingKey === `${Number(ayahMenu.surah)}:${Number(ayahMenu.ayah)}` ? (
+                <Pause className="h-[18px] w-[18px]" fill="currentColor" strokeWidth={1.5} />
+              ) : (
+                <Play className="h-[18px] w-[18px]" fill="currentColor" strokeWidth={1.5} />
+              )}
+              <span>
+                {nowPlayingKey === `${Number(ayahMenu.surah)}:${Number(ayahMenu.ayah)}` ? 'إيقاف التلاوة' : 'تشغيل التلاوة'}
+              </span>
             </button>
+            <div className="hairline" />
             <button
               type="button"
-              onClick={closeMenu}
-              className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 opacity-70 transition hover:bg-[var(--bg-main)]"
+              role="menuitem"
+              onClick={() => {
+                const { surah, ayah } = ayahMenu;
+                closeMenu();
+                onTafsir?.(Number(surah), Number(ayah));
+              }}
+              className="pressable flex h-12 items-center gap-3 px-4 text-right text-[var(--accent)]"
             >
-              ✖ إغلاق
+              <BookOpen className="h-[18px] w-[18px]" strokeWidth={1.8} />
+              <span>التفسير الميسر</span>
             </button>
           </div>
         </>
@@ -668,6 +700,7 @@ export default function MushafPage({ onClose }) {
 
   const bodyRef = useRef(null);
   const touchX = useRef(null);
+  const [tafsirFor, setTafsirFor] = useState(null); // {surah, ayah} أو null
   const searchRef = useRef(null);
 
   // ===== مشغّل «الآن يُشغَّل» — موحَّدٌ بنفس خيارات صفحة المقطع (استماعٌ لآيةٍ من الصفحة
@@ -1021,13 +1054,11 @@ export default function MushafPage({ onClose }) {
         .mushaf-svg-page svg [data-surah][data-aya] {
           cursor: pointer;
         }
-        .mushaf-svg-page svg .mushaf-ayah-active path {
-          fill: var(--accent) !important;
-          opacity: 0.85;
-        }
-        .mushaf-svg-page svg .mushaf-now-playing path {
-          fill: var(--accent) !important;
-        }
+        /* التظليل: شريطٌ شفّافٌ خلف الآية (يُرسم في mushafSvg.js) + بقاء الحرف بلونه الأصليّ
+           مقروءاً — لا تلوين الحرف وحده (كان خفيّاً). المشغَّلة أقوى قليلاً من المضغوطة. */
+        .mushaf-svg-page svg .mushaf-band rect { fill: var(--accent); }
+        .mushaf-svg-page svg .mushaf-band-tap rect { opacity: 0.2; }
+        .mushaf-svg-page svg .mushaf-band-play rect { opacity: 0.28; }
       `}</style>
 
       {/* ===== شريط التطبيق — يُطوى في الوضع الغامر ===== */}
@@ -1144,6 +1175,7 @@ export default function MushafPage({ onClose }) {
                       onFailed={handleSvgFailed}
                       nowPlayingKey={nowPlaying ? `${nowPlaying.surah}:${nowPlaying.ayah}` : null}
                       onPlay={playAyahAt}
+                      onTafsir={(sn, an) => setTafsirFor({ surah: sn, ayah: an })}
                       onAyahsDiscovered={setPageAyahList}
                     />
                   </div>
@@ -1412,6 +1444,10 @@ export default function MushafPage({ onClose }) {
         onToggleRepeat={togglePlayerRepeat}
         onClose={closePlayer}
       />
+
+      {tafsirFor && (
+        <TafsirSheet surah={tafsirFor.surah} ayah={tafsirFor.ayah} onClose={() => setTafsirFor(null)} />
+      )}
     </div>
   );
 }
