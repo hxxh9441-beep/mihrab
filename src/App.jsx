@@ -38,6 +38,7 @@ import {
 
 import SURAHS_META_FULL from './data/surahs-meta.json';
 import AYAH_WORD_COUNTS from './data/ayah-word-counts.json';
+import { createRakaPlayer } from './data/rakaPlayer';
 import MushafPage from './components/MushafPage';
 import SectionMushaf from './components/SectionMushaf';
 import NowPlayingBar from './components/NowPlayingBar';
@@ -665,20 +666,37 @@ export default function App() {
     return `${surahBaseUrl}${sPad}.mp3`;
   };
 
-  // الآية المحضَّرة مسبقاً (لتقليل تقطيع الشبكة بين آيات الركعة) — مُعلَنةٌ هنا أعلى
-  // stopAudio حتى يُنظَّف مرجعها معه دائماً، فلا يبقى صوتٌ مُحمَّلٌ معلَّقاً بعد الإيقاف.
-  const preloadedRef = useRef(null); // {ayah, audio}
+  // تشغيل الركعة كاملةً بلا فواصل بين الآيات: مشغّل Web Audio يجلب الآيات القادمة مسبقاً
+  // ويجدولها على ساعة الصوت (src/data/rakaPlayer.js). أمّا الآية المفردة وقارئ السورة الكاملة
+  // (خالد المهنا) فيبقيان على عنصر <audio> عاديّ لأنّه لا سلسلة فيهما.
+  const rakaPlayerRef = useRef(null);
+  const playerKindRef = useRef(null); // "web" = rakaPlayer | "html" = audioRef
+  const getRakaPlayer = () => {
+    if (!rakaPlayerRef.current) {
+      rakaPlayerRef.current = createRakaPlayer({
+        onAyah: (i) =>
+          setPlayingState((prev) =>
+            prev.mode === "raka" && playerKindRef.current === "web" && prev.startAyah != null
+              ? { ...prev, ayah: prev.startAyah + i }
+              : prev
+          ),
+        onEnd: () => stopAudio(),
+        onError: () => {
+          showToast("تعذر تشغيل الصوت، تأكد من الاتصال بالشبكة", "error");
+          stopAudio();
+        }
+      });
+    }
+    return rakaPlayerRef.current;
+  };
 
   const stopAudio = useCallback(() => {
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.onended = null;
     }
-    if (preloadedRef.current) {
-      preloadedRef.current.audio.pause();
-      preloadedRef.current.audio.src = "";
-      preloadedRef.current = null;
-    }
+    rakaPlayerRef.current?.stop();
+    playerKindRef.current = null;
     setPlayingState({
       isPlaying: false,
       raka: null,
@@ -716,6 +734,8 @@ export default function App() {
       return;
     }
 
+    rakaPlayerRef.current?.stop();
+    playerKindRef.current = "html";
     repeatOneRef.current = repeat;
     const url = getAyahAudioUrl(surahNum, ayahNum, currentReciter.id);
     audioRef.current.src = url;
@@ -742,66 +762,32 @@ export default function App() {
     };
   }, [playingState, currentReciter, stopAudio, showToast]);
 
-  // خطوةٌ واحدةٌ من سلسلة تشغيل الركعة — دالّةٌ مستقلّةٌ (لا إغلاقٌ محليٌّ داخل playFullRaka)
-  // حتى يُعاد استخدامها من: التشغيل الأوّل، التقديم/التأخير اليدويّ، وتسلسل onended نفسه.
-  const playRakaStep = useCallback((rakaNum, rakaObj, ayahToPlay) => {
-    const url = getAyahAudioUrl(rakaObj.surah, ayahToPlay, currentReciter.id);
-
-    // استخدم الملفّ المُحضَّر مسبقاً لو كان هو المطلوب بالضبط — جاهزٌ غالباً فيبدأ فوراً.
-    let audio;
-    if (preloadedRef.current && preloadedRef.current.ayah === ayahToPlay) {
-      audio = preloadedRef.current.audio;
-      preloadedRef.current = null;
-    } else {
-      audio = new Audio(url);
+  const togglePlayPause = useCallback(() => {
+    if (!playingState.mode) return;
+    if (playingState.mode === "raka" && playerKindRef.current === "web") {
+      const player = getRakaPlayer();
+      if (playingState.isPlaying) player.pause();
+      else player.resume();
+      setPlayingState((prev) => ({ ...prev, isPlaying: !prev.isPlaying }));
+      return;
     }
-    if (audioRef.current && audioRef.current !== audio) {
+    if (!audioRef.current) return;
+    if (playingState.isPlaying) {
       audioRef.current.pause();
-      audioRef.current.onended = null;
+      setPlayingState((prev) => ({ ...prev, isPlaying: false }));
+    } else {
+      audioRef.current.play().catch(() => {});
+      setPlayingState((prev) => ({ ...prev, isPlaying: true }));
     }
-    audioRef.current = audio;
-    audio.play().catch(() => {
-      showToast("تعذر تشغيل الصوت، تأكد من الاتصال بالشبكة", "error");
-    });
-
-    setPlayingState({
-      isPlaying: true,
-      raka: rakaNum,
-      surah: rakaObj.surah,
-      ayah: ayahToPlay,
-      repeatOne: repeatOneRef.current,
-      mode: "raka"
-    });
-
-    // حضّر الآية التالية فوراً (لا تنتظر انتهاء الحاليّة) — preload="auto" يبدأ الجلب حالاً.
-    if (ayahToPlay < rakaObj.endAyah && (!preloadedRef.current || preloadedRef.current.ayah !== ayahToPlay + 1)) {
-      const nextAudio = new Audio();
-      nextAudio.preload = "auto";
-      nextAudio.src = getAyahAudioUrl(rakaObj.surah, ayahToPlay + 1, currentReciter.id);
-      preloadedRef.current = { ayah: ayahToPlay + 1, audio: nextAudio };
-    }
-
-    audio.onended = () => {
-      if (repeatOneRef.current) {
-        audio.currentTime = 0;
-        audio.play().catch(() => {});
-        return;
-      }
-      if (ayahToPlay < rakaObj.endAyah) {
-        playRakaStep(rakaNum, rakaObj, ayahToPlay + 1);
-      } else {
-        stopAudio();
-      }
-    };
-  }, [currentReciter, showToast, stopAudio]);
+  }, [playingState.isPlaying, playingState.mode]);
 
   const playFullRaka = useCallback((rakaNum, rakaObj) => {
     if (!audioRef.current) {
       audioRef.current = new Audio();
     }
-    // إذا كانت نفس الركعة تعمل في وضع القائمة، أوقفها
-    if (playingState.isPlaying && playingState.raka === rakaNum && playingState.mode === "raka") {
-      stopAudio();
+    if (playingState.mode === "raka" && playingState.raka === rakaNum) {
+      // نفس الركعة: الموقوفة تُستأنف من موضعها، والجارية تُوقَف مؤقّتاً (لا إعادةٌ من البداية)
+      togglePlayPause();
       return;
     }
 
@@ -809,6 +795,8 @@ export default function App() {
     // نطاق الركعة المحدَّد (startAyah-endAyah) تقنيًّا؛ نُشغِّل السورة كاملةً من بدايتها
     // مع تنبيهٍ صريحٍ بذلك بدل الزعم بتشغيل الركعة المحدَّدة فقط.
     if (currentReciter.source === "mp3quran") {
+      rakaPlayerRef.current?.stop();
+      playerKindRef.current = "html";
       const url = getSurahAudioUrl(rakaObj.surah, currentReciter.surahBaseUrl);
       audioRef.current.src = url;
       audioRef.current.play().catch(() => {
@@ -827,36 +815,45 @@ export default function App() {
       return;
     }
 
+    audioRef.current.pause();
+    audioRef.current.onended = null;
     repeatOneRef.current = false;
-    playRakaStep(rakaNum, rakaObj, rakaObj.startAyah);
-  }, [playingState, currentReciter, stopAudio, showToast, playRakaStep]);
+    playerKindRef.current = "web";
+    const urls = [];
+    for (let a = rakaObj.startAyah; a <= rakaObj.endAyah; a++) {
+      urls.push(getAyahAudioUrl(rakaObj.surah, a, currentReciter.id));
+    }
+    setPlayingState({
+      isPlaying: true,
+      raka: rakaNum,
+      surah: rakaObj.surah,
+      ayah: rakaObj.startAyah,
+      startAyah: rakaObj.startAyah,
+      repeatOne: false,
+      mode: "raka"
+    });
+    const player = getRakaPlayer();
+    player.setRepeat(false);
+    player.play(urls, 0);
+  }, [playingState, currentReciter, stopAudio, showToast, togglePlayPause]);
 
   // تقديم/تأخير بالآية من مشغّل «الآن يُشغَّل» — ضمن حدود الركعة الحاليّة فقط.
   const stepAyah = useCallback((direction) => {
-    if (!playingState.isPlaying || playingState.ayah == null || playingState.mode !== "raka") return;
-    if (!activeSection) return;
+    if (playingState.ayah == null || playingState.mode !== "raka") return;
+    if (playerKindRef.current !== "web" || !activeSection) return;
     const rakaData = playingState.raka === 1 ? activeSection.raka1 : activeSection.raka2;
     if (!rakaData) return;
     const nextAyah = playingState.ayah + direction;
     if (nextAyah < rakaData.startAyah || nextAyah > rakaData.endAyah) return;
-    playRakaStep(playingState.raka, rakaData, nextAyah);
-  }, [playingState, activeSection, playRakaStep]);
+    getRakaPlayer().jump(nextAyah - rakaData.startAyah);
+    setPlayingState((prev) => ({ ...prev, ayah: nextAyah, isPlaying: true }));
+  }, [playingState, activeSection]);
 
   const toggleRepeatOne = useCallback(() => {
     repeatOneRef.current = !repeatOneRef.current;
+    if (playerKindRef.current === "web") rakaPlayerRef.current?.setRepeat(repeatOneRef.current);
     setPlayingState((prev) => ({ ...prev, repeatOne: repeatOneRef.current }));
   }, []);
-
-  const togglePlayPause = useCallback(() => {
-    if (!audioRef.current || !playingState.mode) return;
-    if (playingState.isPlaying) {
-      audioRef.current.pause();
-      setPlayingState((prev) => ({ ...prev, isPlaying: false }));
-    } else {
-      audioRef.current.play().catch(() => {});
-      setPlayingState((prev) => ({ ...prev, isPlaying: true }));
-    }
-  }, [playingState.isPlaying, playingState.mode]);
 
   // حفظ موضع التنقّل الحاليّ باستمرار — فيُستعاد نفسه عند أي تحديثٍ للصفحة (F5).
   useEffect(() => {
@@ -1491,10 +1488,13 @@ export default function App() {
           {/* لوحةٌ زجاجيّةٌ سفليّة: الملاحظة، المشغّل، وأزرار الإجراء */}
           <footer className="shrink-0 px-2 pb-[max(10px,env(safe-area-inset-bottom))] pt-1">
             <div className="glass-strong flex flex-col gap-2 rounded-[26px] p-2.5 shadow-[0_14px_40px_-14px_rgba(40,20,5,0.35)]">
-              <NowPlayingBar
+
+              {playingState.mode === "raka" && playingState.raka === focusedRaka ? (
+                <div className="flex items-stretch gap-2">
+                  <NowPlayingBar
               inline
             visible={playingState.mode === "raka" && playingState.raka === focusedRaka}
-            title={`سورة ${getSurahName(playingState.surah)} · آية ${toArabicDigits(playingState.ayah || 1)}`}
+            title={`${getSurahName(playingState.surah)} · آية ${toArabicDigits(playingState.ayah || 1)}`}
             reciterName={currentReciter.name}
             reciters={RECITERS}
             currentReciterId={reciter}
@@ -1524,7 +1524,20 @@ export default function App() {
             onToggleRepeat={toggleRepeatOne}
             onClose={stopAudio}
           />
-
+                  <button
+                    type="button"
+                    onClick={() => handleToggleTodayPick(activeSection)}
+                    aria-label="اعتماد مقطع اليوم"
+                    className={`pressable flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-2xl ${
+                      activeSection.todayPickDate === getTodayISO()
+                        ? "bg-emerald-600 text-white"
+                        : "bg-[var(--accent)] text-[var(--on-accent)]"
+                    }`}
+                  >
+                    <CheckCircle2 className="h-6 w-6" strokeWidth={1.9} />
+                  </button>
+                </div>
+              ) : (
               <div className="flex items-stretch gap-2">
                 <button
                   type="button"
@@ -1588,6 +1601,7 @@ export default function App() {
                   )}
                 </button>
               </div>
+              )}
             </div>
           </footer>
 

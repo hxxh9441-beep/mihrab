@@ -27,15 +27,19 @@ export default function NowPlayingBar({
   const [pickerOpen, setPickerOpen] = useState(false);
   if (!visible) return null;
 
-  const ghostBtn =
-    'flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--accent)] transition active:scale-[0.9] disabled:opacity-30';
+  // inline = صفٌّ مضغوطٌ بارتفاع صفّ أزرار شاشة المراجعة (٥٢px) يحلّ محلّه أثناء التشغيل،
+  // فلا يغطّي المصحف ولا يغيّر مساحته. غير inline = لوحةٌ عائمةٌ (المصحف الكامل).
+  const ghostBtn = `flex ${
+    inline ? 'h-8 w-8' : 'h-9 w-9'
+  } shrink-0 items-center justify-center rounded-full text-[var(--accent)] transition active:scale-[0.9] disabled:opacity-30`;
+  const iconBtn = inline ? 'h-8 w-8' : 'h-9 w-9';
 
   const panel = (
     <div
-      className={`pointer-events-auto flex w-full items-center gap-1.5 px-2.5 py-2 ${
+      className={`pointer-events-auto flex w-full items-center ${
         inline
-          ? 'rise-in rounded-2xl bg-[var(--fill)]'
-          : 'glass-strong max-w-lg rounded-[24px] shadow-[0_14px_40px_-12px_rgba(40,20,5,0.4)]'
+          ? 'rise-in h-[52px] min-w-0 flex-1 gap-0.5 rounded-2xl bg-[var(--fill)] px-1.5'
+          : 'glass-strong max-w-lg gap-1.5 rounded-[24px] px-2.5 py-2 shadow-[0_14px_40px_-12px_rgba(40,20,5,0.4)]'
       }`}
     >
       <button type="button" onClick={onPrev} disabled={!canPrev} aria-label="الآية السابقة" className={ghostBtn}>
@@ -46,7 +50,7 @@ export default function NowPlayingBar({
         type="button"
         onClick={onTogglePlay}
         aria-label={isPlaying ? 'إيقافٌ مؤقّت' : 'تشغيل'}
-        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)] transition active:scale-[0.92]"
+        className={`flex ${inline ? 'h-10 w-10' : 'h-11 w-11'} shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)] transition active:scale-[0.92]`}
       >
         {isPlaying ? (
           <Pause className="h-5 w-5" strokeWidth={2} fill="currentColor" />
@@ -107,7 +111,7 @@ export default function NowPlayingBar({
         onClick={onToggleRepeat}
         aria-label="تكرار الآية"
         aria-pressed={repeatOne}
-        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition active:scale-[0.9] ${
+        className={`flex ${iconBtn} shrink-0 items-center justify-center rounded-full transition active:scale-[0.9] ${
           repeatOne ? 'bg-[var(--fill-strong)] text-[var(--accent)]' : 'label2'
         }`}
       >
@@ -118,7 +122,7 @@ export default function NowPlayingBar({
         type="button"
         onClick={onClose}
         aria-label="إغلاق المشغّل"
-        className="label2 flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition active:scale-[0.9]"
+        className={`label2 flex ${iconBtn} shrink-0 items-center justify-center rounded-full transition active:scale-[0.9]`}
       >
         <X className="h-4 w-4" strokeWidth={2} />
       </button>
