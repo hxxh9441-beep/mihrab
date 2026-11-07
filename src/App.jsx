@@ -1474,20 +1474,6 @@ export default function App() {
                   playingState.isPlaying && playingState.raka === raka.num ? playingState.ayah : null;
                 return (
                   <div key={raka.num} className="flex min-h-0 flex-1 flex-col overflow-hidden">
-                    <div className="flex h-8 shrink-0 items-center gap-2 px-2">
-                      <p className="min-w-0 flex-1 truncate text-[13px] font-bold">
-                        سورة {getSurahName(raka.data.surah)}
-                        <span className="label2 mx-1.5 font-normal">·</span>
-                        <span className="label2 font-semibold tabular-nums">
-                          {toArabicDigits(raka.data.startAyah)}–{toArabicDigits(raka.data.endAyah)}
-                        </span>
-                      </p>
-                      <span className="chip">
-                        <Clock className="h-3 w-3" strokeWidth={1.9} />
-                        ~{toArabicDigits(raka.data.estMinutes || 1)} د
-                      </span>
-                    </div>
-
                     <SectionMushaf
                       surah={raka.data.surah}
                       startAyah={raka.data.startAyah}
@@ -1505,19 +1491,6 @@ export default function App() {
           {/* لوحةٌ زجاجيّةٌ سفليّة: الملاحظة، المشغّل، وأزرار الإجراء */}
           <footer className="shrink-0 px-2 pb-[max(10px,env(safe-area-inset-bottom))] pt-1">
             <div className="glass-strong flex flex-col gap-2 rounded-[26px] p-2.5 shadow-[0_14px_40px_-14px_rgba(40,20,5,0.35)]">
-              {(() => {
-                const currentRaka = focusedRaka === 1 ? activeSection.raka1 : activeSection.raka2;
-                // أثناء التشغيل يُخفى التنبيه ليبقى لصفحة المصحف أكبر ارتفاعٍ ممكن.
-                const playerOpen = playingState.mode === "raka" && playingState.raka === focusedRaka;
-                if (!currentRaka?.notes || playerOpen) return null;
-                return (
-                  <div className="flex items-start gap-2 rounded-2xl bg-[var(--fill)] px-3 py-2">
-                    <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]" strokeWidth={1.8} />
-                    <p className="line-clamp-3 text-[12.5px] font-medium leading-snug">{currentRaka.notes}</p>
-                  </div>
-                );
-              })()}
-
               <NowPlayingBar
               inline
             visible={playingState.mode === "raka" && playingState.raka === focusedRaka}
