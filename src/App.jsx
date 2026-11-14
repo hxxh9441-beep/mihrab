@@ -45,6 +45,7 @@ import MushafPage from './components/MushafPage';
 import SectionMushaf from './components/SectionMushaf';
 import NowPlayingBar from './components/NowPlayingBar';
 import Sheet from './components/Sheet';
+import { watchAudioStart } from './data/audioWatchdog';
 import { normalizeName } from './data/mushafData';
 
 // ==========================================
@@ -528,6 +529,11 @@ export default function App() {
   // عنصر الصوت العاديّ: أيّ خطأٍ في التحميل/الفكّ يظهر برمزه بدل صمتٍ تامّ.
   const createAudio = () => {
     const a = new Audio();
+    a.addEventListener("play", () =>
+      watchAudioStart(a, (info) =>
+        showToast(`الصوت لم يبدأ بعد ٨ ثوانٍ (${info}) — تحقّق من الشبكة ومن مستوى صوت الوسائط`, "error")
+      )
+    );
     a.onerror = () => {
       const code = a.error?.code ?? "؟";
       showToast(`تعذّر تشغيل الصوت (رمز الخطأ ${code}) — تأكد من الاتصال بالإنترنت`, "error");
