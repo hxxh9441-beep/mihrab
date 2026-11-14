@@ -1089,6 +1089,50 @@ export default function App() {
     if (activeScreen === "settings") refreshCacheUsage();
   }, [activeScreen, refreshCacheUsage]);
 
+  // اختبار الصوت: نغمةٌ قصيرةٌ بطريقتين (عنصر <audio> وWeb Audio) مع حالة الجهاز، لتحديد سبب الصمت.
+  const [audioTest, setAudioTest] = useState(null);
+  const runAudioTest = async () => {
+    const lines = [];
+    const standalone = window.matchMedia("(display-mode: standalone)").matches;
+    lines.push(`الوضع: ${standalone ? "تطبيق مثبّت" : "متصفّح"}`);
+    // ١) عنصر <audio> بنغمةٍ مولَّدةٍ محلّيّاً (لا شبكة ولا عامل خدمة)
+    try {
+      const sr = 8000;
+      const n = sr; // ثانية
+      const buf = new ArrayBuffer(44 + n * 2);
+      const v = new DataView(buf);
+      const w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+      w(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); w(8, "WAVEfmt ");
+      v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+      v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true);
+      v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, n * 2, true);
+      for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.sin((i / sr) * 2 * Math.PI * 440) * 12000, true);
+      const a = new Audio(URL.createObjectURL(new Blob([buf], { type: "audio/wav" })));
+      await a.play();
+      await new Promise((r) => setTimeout(r, 1200));
+      lines.push(`<audio>: تقدّم ${a.currentTime.toFixed(1)}ث، muted=${a.muted}، volume=${a.volume}`);
+    } catch (e) {
+      lines.push(`<audio>: فشل (${e?.name || e})`);
+    }
+    await new Promise((r) => setTimeout(r, 400));
+    // ٢) Web Audio
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      await ctx.resume();
+      const osc = ctx.createOscillator();
+      osc.frequency.value = 660;
+      osc.connect(ctx.destination);
+      osc.start();
+      await new Promise((r) => setTimeout(r, 1000));
+      osc.stop();
+      lines.push(`WebAudio: الحالة ${ctx.state}، الزمن ${ctx.currentTime.toFixed(1)}ث`);
+      ctx.close();
+    } catch (e) {
+      lines.push(`WebAudio: فشل (${e?.name || e})`);
+    }
+    setAudioTest(lines);
+  };
+
   const handleClearCaches = async () => {
     try {
       for (const name of await caches.keys()) {
@@ -1914,6 +1958,20 @@ export default function App() {
                       }}
                     />
                   ))}
+                </SettingsGroup>
+
+                <SettingsGroup
+                  title="اختبار الصوت"
+                  footer="يشغّل نغمتين قصيرتين (واحدةً لكلّ طريقة) بلا إنترنت. أخبرنا إن سمعتهما، مع النتيجة المعروضة."
+                >
+                  <SettingsRow
+                    as="button"
+                    icon={Volume2}
+                    tint="#8A5A2B"
+                    title="اختبار الصوت"
+                    desc={audioTest ? audioTest.join(" · ") : "تشغيل نغمة تجريبية"}
+                    onClick={runAudioTest}
+                  />
                 </SettingsGroup>
 
                 <SettingsGroup
