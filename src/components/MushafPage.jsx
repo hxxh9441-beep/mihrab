@@ -526,8 +526,10 @@ function MushafSvgPage({ pageNum, onFailed, nowPlayingKey, onPlay, onPlaySurah, 
   // حاجة لعنصر <audio> مستقلٍّ هنا؛ القائمة المنبثقة فقط تطلب التشغيل من الأب.
   const handlePlayClick = useCallback(() => {
     if (!ayahMenu) return;
-    onPlay?.(ayahMenu.surah, ayahMenu.ayah);
-  }, [ayahMenu, onPlay]);
+    const { surah, ayah } = ayahMenu;
+    closeMenu();
+    onPlay?.(surah, ayah);
+  }, [ayahMenu, onPlay, closeMenu]);
 
   useEffect(() => {
     let alive = true;
@@ -730,6 +732,7 @@ export default function MushafPage({ onClose }) {
   const [reciterId, setReciterId] = useState(() => savedReciterId());
   const [nowPlaying, setNowPlaying] = useState(null); // {surah, ayah} أو null
   const [isPaused, setIsPaused] = useState(false);
+  const [audioMsg, setAudioMsg] = useState(null);
   const [repeatOne, setRepeatOne] = useState(false);
   const repeatOneRef = useRef(false);
   const [pageAyahList, setPageAyahList] = useState([]); // [{surah,ayah}] بترتيب ظهورها بالصفحة الحاليّة
@@ -748,19 +751,29 @@ export default function MushafPage({ onClose }) {
     setIsPaused(false);
   }, []);
 
-  const playAyahAt = useCallback((surah, ayah, keepSurahMode = false) => {
+  const playAyahAt = useCallback((surah, ayah, keepSurahMode = false, force = false) => {
     if (!keepSurahMode) surahModeRef.current = null;
     // السورة/الآية قد تأتي نصّاً مبطَّناً من سمات SVG ("093") — نوحّدها رقماً قبل المقارنة.
     const key = `${Number(surah)}:${Number(ayah)}`;
     const current = nowPlaying ? `${nowPlaying.surah}:${nowPlaying.ayah}` : null;
-    if (current === key && !isPaused) {
+    if (!force && current === key && !isPaused) {
       // نفس الآية تُشغَّل حاليّاً ⇒ اعتبرها تبديل إيقافٍ مؤقّت
       audioRef.current?.pause();
       setIsPaused(true);
       return;
     }
-    if (!audioRef.current) audioRef.current = new Audio();
+    if (!audioRef.current) {
+      const a = new Audio();
+      a.onerror = () => {
+        surahModeRef.current = null;
+        setNowPlaying(null);
+        setIsPaused(false);
+        setAudioMsg(`تعذّر تشغيل الصوت (رمز الخطأ ${a.error?.code ?? '؟'}) — تأكد من الاتصال بالإنترنت`);
+      };
+      audioRef.current = a;
+    }
     const audio = audioRef.current;
+    setAudioMsg(null);
     audio.pause();
     audio.src = ayahAudioUrl(surah, ayah, reciterId);
     audio.onended = () => {
@@ -778,22 +791,24 @@ export default function MushafPage({ onClose }) {
       setNowPlaying(null);
       setIsPaused(false);
     };
-    audio.play().catch(() => {
+    audio.play().catch((e) => {
+      if (e?.name === 'AbortError') return; // استُبدل بتشغيلٍ أحدث
       surahModeRef.current = null;
       setNowPlaying(null);
+      setAudioMsg(`تعذّر تشغيل الصوت (${e?.name || 'خطأ'}) — تأكد من الاتصال بالإنترنت`);
     });
     setNowPlaying({ surah: Number(surah), ayah: Number(ayah) });
     setIsPaused(false);
   }, [nowPlaying, isPaused, reciterId]);
 
   // يبدأ آيةً ضمن وضع السورة، ويقلب الصفحة إن وقعت الآية على صفحةٍ أخرى.
-  const startSurahAyah = useCallback((surah, ayah) => {
+  const startSurahAyah = useCallback((surah, ayah, force = false) => {
     const page = AYAH_PAGE_INDEX[String(surah)]?.[ayah - 1];
     if (page && page !== pageNumRef.current) {
       autoNavRef.current = true;
       setPageNum(page);
     }
-    playAyahAt(surah, ayah, true);
+    playAyahAt(surah, ayah, true, force);
   }, [playAyahAt]);
   startAyahRef.current = startSurahAyah;
 
@@ -805,7 +820,7 @@ export default function MushafPage({ onClose }) {
     setNowPlaying(null);
     setIsPaused(false);
     surahModeRef.current = { surah, count };
-    startSurahAyah(surah, ayah);
+    startSurahAyah(surah, ayah, true);
   }, [startSurahAyah]);
 
   const togglePlayerPlayPause = useCallback(() => {
@@ -820,7 +835,15 @@ export default function MushafPage({ onClose }) {
   }, [nowPlaying, isPaused]);
 
   const stepPlayerAyah = useCallback((direction) => {
-    if (!nowPlaying || !pageAyahList.length) return;
+    if (!nowPlaying) return;
+    // وضع تلاوة السورة: التنقّل بين آيات السورة كلّها (مع قلب الصفحة) ويبقى التتابع.
+    const mode = surahModeRef.current;
+    if (mode && nowPlaying.surah === mode.surah) {
+      const target = nowPlaying.ayah + direction;
+      if (target >= 1 && target <= mode.count) startSurahAyah(mode.surah, target, true);
+      return;
+    }
+    if (!pageAyahList.length) return;
     const idx = pageAyahList.findIndex(
       (x) => x.surah === nowPlaying.surah && x.ayah === nowPlaying.ayah,
     );
@@ -829,7 +852,7 @@ export default function MushafPage({ onClose }) {
     if (nextIdx < 0 || nextIdx >= pageAyahList.length) return;
     const next = pageAyahList[nextIdx];
     playAyahAt(next.surah, next.ayah);
-  }, [nowPlaying, pageAyahList, playAyahAt]);
+  }, [nowPlaying, pageAyahList, playAyahAt, startSurahAyah]);
 
   const togglePlayerRepeat = useCallback(() => {
     repeatOneRef.current = !repeatOneRef.current;
@@ -1482,6 +1505,15 @@ export default function MushafPage({ onClose }) {
       )}
 
       {/* مشغّل «الآن يُشغَّل» — نفس شريط صفحة المقطع تماماً، موحَّدٌ بين الشاشتين */}
+      {audioMsg && (
+        <button
+          type="button"
+          onClick={() => setAudioMsg(null)}
+          className="glass-strong fixed inset-x-3 bottom-24 z-[60] rounded-2xl px-4 py-3 text-right text-[13.5px] font-semibold text-rose-600"
+        >
+          {audioMsg}
+        </button>
+      )}
       <NowPlayingBar
         visible={!!nowPlaying}
         title={
@@ -1499,12 +1531,16 @@ export default function MushafPage({ onClose }) {
         onNext={() => stepPlayerAyah(1)}
         canPrev={
           !!nowPlaying &&
-          pageAyahList.findIndex((x) => x.surah === nowPlaying.surah && x.ayah === nowPlaying.ayah) > 0
+          (surahModeRef.current
+            ? nowPlaying.ayah > 1
+            : pageAyahList.findIndex((x) => x.surah === nowPlaying.surah && x.ayah === nowPlaying.ayah) > 0)
         }
         canNext={
           !!nowPlaying &&
-          pageAyahList.findIndex((x) => x.surah === nowPlaying.surah && x.ayah === nowPlaying.ayah) <
-            pageAyahList.length - 1
+          (surahModeRef.current
+            ? nowPlaying.ayah < surahModeRef.current.count
+            : pageAyahList.findIndex((x) => x.surah === nowPlaying.surah && x.ayah === nowPlaying.ayah) <
+              pageAyahList.length - 1)
         }
         repeatOne={repeatOne}
         onToggleRepeat={togglePlayerRepeat}

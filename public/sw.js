@@ -4,7 +4,7 @@
 //     فأيّ نشرٍ جديدٍ يظهر من أوّل فتحٍ متّصل — لا يعلق المستخدم على نسخةٍ قديمةٍ للأبد.
 //  ٣) لا يُخزَّن ردٌّ فاشلٌ أبداً (404/500/انقطاع) — وإلّا بقيت آيةٌ أو صفحةٌ معطوبةً دائماً.
 
-const SHELL_CACHE = 'mihrab-shell-v6';   // index.html + assets/ + manifest + الخطوط + الأيقونات + بيانات المصحف
+const SHELL_CACHE = 'mihrab-shell-v8';   // index.html + assets/ + manifest + الخطوط + الأيقونات + بيانات المصحف
 const PAGES_CACHE = 'mihrab-pages-v1';   // صفحات SVG — تُخزَّن عند أوّل عرضٍ لكلّ صفحة
 const AUDIO_CACHE = 'mihrab-audio-v2';   // v1 القديم قد يحوي ردوداً فاشلةً مخزّنة — يُحذف بالتفعيل
 const KNOWN_CACHES = [SHELL_CACHE, PAGES_CACHE, AUDIO_CACHE];
@@ -137,6 +137,9 @@ self.addEventListener('fetch', (e) => {
 
   // الصوت: نجلبه بوضع CORS صراحةً (everyayah يدعمه) حتى نرى حالة الردّ الحقيقيّة —
   // الردّ «المعتم» (opaque) لا تُعرف حالته فقد يكون خطأً يُخزَّن للأبد.
+  // طلبات Range (عناصر <audio>) تُترك للمتصفّح: الردّ المخزَّن كاملاً (200) على طلب Range يُفشل التشغيل
+  // في بعض المتصفّحات (Safari خصوصاً). المشغّل المتسلسل يجلب بـfetch عاديّ فيبقى مخزَّناً.
+  if (request.headers.has('range')) return;
   if (url.hostname.endsWith('everyayah.com')) {
     e.respondWith(cacheFirst(request, AUDIO_CACHE, { mode: 'cors', credentials: 'omit' }));
   }

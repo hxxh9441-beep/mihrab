@@ -45,6 +45,7 @@ import MushafPage from './components/MushafPage';
 import SectionMushaf from './components/SectionMushaf';
 import NowPlayingBar from './components/NowPlayingBar';
 import Sheet from './components/Sheet';
+import { normalizeName } from './data/mushafData';
 
 // ==========================================
 // 1. البيانات القرآنية: أسماء السور وعدد آياتها، وعدد كلمات كلّ آيةٍ لتقدير وقت التلاوة.
@@ -142,191 +143,6 @@ const calculateEstMinutes = (surahNum, startAyah, endAyah) => {
   const mins = Math.max(0.5, Math.round((words / 60) * 2) / 2);
   return mins;
 };
-
-// مقاطع أمثلةٍ تُضاف مرّةً واحدةً فقط في أوّل تشغيلٍ على الجهاز (راجع loadData) —
-// لا تُعاد أبداً بعدها، حتى لو حذف الإمام كل مقاطعه.
-const DEMO_SECTIONS = [
-  {
-    id: 1,
-    prayer: "maghrib",
-    status: "mastered",
-    raka1: {
-      surah: 93,
-      startAyah: 1,
-      endAyah: 11,
-      notes: "تثبيت الوقف على رؤوس الآيات مع مراعاة المد المنفصل في (فآوى).",
-      estMinutes: 1.5
-    },
-    raka2: {
-      surah: 94,
-      startAyah: 1,
-      endAyah: 8,
-      notes: "بيان تشديد الراء في (إن مع العسر يسراً).",
-      estMinutes: 1.0
-    },
-    lastRecitedAt: Date.now() - 86400000 * 6
-  },
-  {
-    id: 2,
-    prayer: "maghrib",
-    status: "medium",
-    raka1: {
-      surah: 91,
-      startAyah: 1,
-      endAyah: 15,
-      notes: "الانتباه لمتشابهات القَسَم في مطلع السورة (والشمس وضحاها / والليل إذا يغشاها).",
-      estMinutes: 2.0
-    },
-    raka2: {
-      surah: 92,
-      startAyah: 1,
-      endAyah: 21,
-      notes: "ضبط الوقف عند (وما لأحد عنده من نعمة تجزى).",
-      estMinutes: 2.0
-    },
-    lastRecitedAt: Date.now() - 86400000 * 14
-  },
-  {
-    id: 3,
-    prayer: "maghrib",
-    status: "review",
-    raka1: {
-      surah: 95,
-      startAyah: 1,
-      endAyah: 8,
-      notes: "تحقيق الهمز في (أحسن تقويم) و(أسفل سافلين).",
-      estMinutes: 1.0
-    },
-    raka2: {
-      surah: 97,
-      startAyah: 1,
-      endAyah: 5,
-      notes: "إتمام كسرة الهاء في (سلام هي حتى مطلع الفجر).",
-      estMinutes: 1.0
-    },
-    lastRecitedAt: 0
-  },
-  {
-    id: 4,
-    prayer: "isha",
-    status: "mastered",
-    raka1: {
-      surah: 87,
-      startAyah: 1,
-      endAyah: 19,
-      notes: "سورة الأعلى كاملة - الانتباه للوقف الكافي عند (إلا ما شاء الله).",
-      estMinutes: 2.5
-    },
-    raka2: {
-      surah: 88,
-      startAyah: 1,
-      endAyah: 26,
-      notes: "سورة الغاشية كاملة - التفريق بين (خاشعة) و(ناصبة).",
-      estMinutes: 3.0
-    },
-    lastRecitedAt: Date.now() - 86400000 * 9
-  },
-  {
-    id: 5,
-    prayer: "isha",
-    status: "review",
-    raka1: {
-      surah: 85,
-      startAyah: 1,
-      endAyah: 8,
-      notes: "مطلع سورة البروج - مراعاة القلقلة في (البروج / الموعود / مشهود).",
-      estMinutes: 2.0
-    },
-    raka2: {
-      surah: 86,
-      startAyah: 1,
-      endAyah: 17,
-      notes: "سورة الطارق كاملة - إظهار اللام في (إن كل نفس لما عليها حافظ).",
-      estMinutes: 2.0
-    },
-    lastRecitedAt: Date.now() - 86400000 * 21
-  },
-  {
-    id: 6,
-    prayer: "isha",
-    status: "medium",
-    raka1: {
-      surah: 2,
-      startAyah: 255,
-      endAyah: 255,
-      notes: "آية الكرسي - مراعاة الوقوف التامة والكافية.",
-      estMinutes: 1.5
-    },
-    raka2: {
-      surah: 2,
-      startAyah: 285,
-      endAyah: 286,
-      notes: "خواتيم سورة البقرة - الدعاء بتؤدة وخشوع.",
-      estMinutes: 2.5
-    },
-    lastRecitedAt: Date.now() - 86400000 * 3
-  },
-  {
-    id: 7,
-    prayer: "fajr",
-    status: "mastered",
-    raka1: {
-      surah: 62,
-      startAyah: 1,
-      endAyah: 4,
-      notes: "مطلع سورة الجمعة - الترتيل المتأني لفجر الجمعة.",
-      estMinutes: 2.5
-    },
-    raka2: {
-      surah: 62,
-      startAyah: 9,
-      endAyah: 11,
-      notes: "خواتيم سورة الجمعة - الانتباه لـ (تركوك قائماً).",
-      estMinutes: 2.5
-    },
-    lastRecitedAt: Date.now() - 86400000 * 5
-  },
-  {
-    id: 8,
-    prayer: "fajr",
-    status: "medium",
-    raka1: {
-      surah: 76,
-      startAyah: 1,
-      endAyah: 9,
-      notes: "سورة الإنسان (فجر الجمعة) - الانتباه للألف في (سلاسلاْ).",
-      estMinutes: 3.5
-    },
-    raka2: {
-      surah: 50,
-      startAyah: 1,
-      endAyah: 8,
-      notes: "مطلع سورة ق - المد اللازم الحرفي المثقل في (قٓ).",
-      estMinutes: 3.0
-    },
-    lastRecitedAt: Date.now() - 86400000 * 18
-  },
-  {
-    id: 9,
-    prayer: "fajr",
-    status: "review",
-    raka1: {
-      surah: 56,
-      startAyah: 1,
-      endAyah: 12,
-      notes: "مطلع سورة الواقعة - ضبط الغنة والإخفاء في (خافضة رافعة).",
-      estMinutes: 2.5
-    },
-    raka2: {
-      surah: 3,
-      startAyah: 190,
-      endAyah: 194,
-      notes: "خواتيم آل عمران - متشابهات (ربنا إننا سمعنا منادياً).",
-      estMinutes: 3.5
-    },
-    lastRecitedAt: 0
-  }
-];
 
 // ==========================================
 // 2. طبقة قاعدة البيانات المحلية (IndexedDB + LocalStorage Fallback)
@@ -588,14 +404,11 @@ export default function App() {
       } catch {}
 
       // الأولويّة: IndexedDB ← نسخة localStorage ← أمثلةٌ تجريبيّةٌ (أوّل تشغيلٍ فقط).
-      // علامة SEEDED_KEY تمنع إعادة الأمثلة أبداً — لو حذف الإمام كل مقاطعه تبقى القائمة فارغة.
-      let lsSections = null;
+            let lsSections = null;
       let lsHistory = null;
-      let alreadySeeded = false;
       try {
         lsSections = parseStoredArray(localStorage.getItem("mihrab_sections"));
         lsHistory = parseStoredArray(localStorage.getItem("mihrab_history"));
-        alreadySeeded = localStorage.getItem(SEEDED_KEY) === "1";
       } catch {}
 
       let dbData = null;
@@ -615,10 +428,8 @@ export default function App() {
         // بياناتٌ سبق حفظها (ولو قائمةً فارغةً عمداً) — تُحترم كما هي ولا تُستبدل بالأمثلة.
         nextSections = lsSections;
         nextHistory = lsHistory || [];
-      } else if (!alreadySeeded) {
-        nextSections = DEMO_SECTIONS;
-        nextHistory = [];
       } else {
+        // أوّل استخدامٍ: يبدأ التطبيق بلا مقاطع، ويُضيف الإمام مقاطعه بنفسه.
         nextSections = [];
         nextHistory = [];
       }
@@ -714,9 +525,20 @@ export default function App() {
   // فيحتاج أحدث قيمةٍ حقيقيّةً لا القيمة المحفوظة وقت إنشاء الإغلاق (closure) الأصليّ.
   const repeatOneRef = useRef(false);
 
+  // عنصر الصوت العاديّ: أيّ خطأٍ في التحميل/الفكّ يظهر برمزه بدل صمتٍ تامّ.
+  const createAudio = () => {
+    const a = new Audio();
+    a.onerror = () => {
+      const code = a.error?.code ?? "؟";
+      showToast(`تعذّر تشغيل الصوت (رمز الخطأ ${code}) — تأكد من الاتصال بالإنترنت`, "error");
+      stopAudio();
+    };
+    return a;
+  };
+
   const playSingleAyah = useCallback((rakaNum, surahNum, ayahNum, repeat = false) => {
     if (!audioRef.current) {
-      audioRef.current = new Audio();
+      audioRef.current = createAudio();
     }
     // إذا كانت نفس الآية تشتغل حالياً، أوقفها
     if (
@@ -786,7 +608,7 @@ export default function App() {
 
   const playFullRaka = useCallback((rakaNum, rakaObj) => {
     if (!audioRef.current) {
-      audioRef.current = new Audio();
+      audioRef.current = createAudio();
     }
     if (playingState.mode === "raka" && playingState.raka === rakaNum) {
       // نفس الركعة: الموقوفة تُستأنف من موضعها، والجارية تُوقَف مؤقّتاً (لا إعادةٌ من البداية)
@@ -853,10 +675,14 @@ export default function App() {
   }, [playingState, activeSection]);
 
   const toggleRepeatOne = useCallback(() => {
+    if (playerKindRef.current !== "web") {
+      showToast("تكرار الآية غير متاحٍ لهذا القارئ (تسجيل السورة كاملةً)", "error");
+      return;
+    }
     repeatOneRef.current = !repeatOneRef.current;
     if (playerKindRef.current === "web") rakaPlayerRef.current?.setRepeat(repeatOneRef.current);
     setPlayingState((prev) => ({ ...prev, repeatOne: repeatOneRef.current }));
-  }, []);
+  }, [showToast]);
 
   // حفظ موضع التنقّل الحاليّ باستمرار — فيُستعاد نفسه عند أي تحديثٍ للصفحة (F5).
   useEffect(() => {
@@ -922,7 +748,17 @@ export default function App() {
     if (isCurrentlyToday) {
       // إلغاء التحديد: يرجع للترتيب الطبيعيّ فورًا، ويُحذف أحدث سجلٍّ لهذا اليوم إن وُجد
       const updatedSections = sections.map((s) =>
-        s.id === section.id ? { ...s, todayPickDate: null } : s
+        s.id === section.id
+          ? (() => {
+              // يُعاد آخر موعد قراءةٍ كان قبل الاعتماد، فلا يبقى المقطع «قُرئ اليوم» بعد الإلغاء.
+              const { prevLastRecitedAt, ...rest } = s;
+              return {
+                ...rest,
+                todayPickDate: null,
+                ...(prevLastRecitedAt !== undefined ? { lastRecitedAt: prevLastRecitedAt } : {})
+              };
+            })()
+          : s
       );
       const idxToRemove = history.findIndex(
         (h) => h.sectionId === section.id && h.dateISO === todayStr
@@ -939,7 +775,9 @@ export default function App() {
 
     // تحديدٌ جديد: يُثبَّت بأعلى القائمة ويتحوّل الزرّ أخضر، بلا خروجٍ من الصفحة
     const updatedSections = sections.map((s) =>
-      s.id === section.id ? { ...s, todayPickDate: todayStr, lastRecitedAt: now } : s
+      s.id === section.id
+        ? { ...s, todayPickDate: todayStr, prevLastRecitedAt: s.lastRecitedAt || 0, lastRecitedAt: now }
+        : s
     );
     const alreadyLoggedToday = history.some(
       (h) => h.sectionId === section.id && h.dateISO === todayStr
@@ -1559,12 +1397,14 @@ export default function App() {
             onNext={() => stepAyah(1)}
             canPrev={
               playingState.mode === "raka" &&
+              playerKindRef.current === "web" &&
               activeSection &&
               playingState.ayah >
                 (playingState.raka === 1 ? activeSection.raka1 : activeSection.raka2)?.startAyah
             }
             canNext={
               playingState.mode === "raka" &&
+              playerKindRef.current === "web" &&
               activeSection &&
               playingState.ayah <
                 (playingState.raka === 1 ? activeSection.raka1 : activeSection.raka2)?.endAyah
@@ -2548,6 +2388,80 @@ function InstallGuide({ onClose }) {
 // ==========================================
 // نافذة إضافة / تعديل مقطع قرآني (ورقةٌ سفليّة)
 // ==========================================
+/** اختيار السورة: زرٌّ يفتح ورقةً فيها بحثٌ (بالاسم أو الرقم) وتحته السور بالترتيب. */
+function SurahPicker({ value, onChange }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const selectedRef = useRef(null);
+
+  const q = normalizeName(query.trim());
+  const list = useMemo(() => {
+    if (!q) return SURAHS_META;
+    const digits = query.trim().replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d));
+    return SURAHS_META.filter(
+      (s) => normalizeName(s.name).includes(q) || (/^\d+$/.test(digits) && String(s.number) === digits)
+    );
+  }, [q, query]);
+
+  useEffect(() => {
+    if (open) selectedRef.current?.scrollIntoView({ block: "center" });
+  }, [open]);
+
+  const close = () => {
+    setOpen(false);
+    setQuery("");
+  };
+  const current = SURAHS_META.find((s) => s.number === Number(value));
+
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} className="field flex items-center justify-between text-right">
+        <span>
+          {toArabicDigits(Number(value))}. سورة {current?.name}
+        </span>
+        <ChevronDown className="label2 h-4 w-4 shrink-0" />
+      </button>
+      {open && (
+        <Sheet title="اختيار السورة" onClose={close}>
+          <input
+            type="search"
+            autoFocus
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="ابحث باسم السورة أو رقمها…"
+            className="field mb-3"
+          />
+          <div className="card mb-2 max-h-[55dvh] overflow-y-auto">
+            {list.length === 0 && <p className="label2 px-4 py-6 text-center text-[14px]">لا توجد سورةٌ بهذا الاسم</p>}
+            {list.map((s, i) => {
+              const selected = s.number === Number(value);
+              return (
+                <React.Fragment key={s.number}>
+                  {i > 0 && <div className="hairline" />}
+                  <button
+                    type="button"
+                    ref={selected ? selectedRef : null}
+                    onClick={() => {
+                      onChange(s.number);
+                      close();
+                    }}
+                    className="pressable flex h-[50px] w-full items-center justify-between gap-3 px-4 text-right text-[16px] font-semibold"
+                  >
+                    <span>
+                      {toArabicDigits(s.number)}. سورة {s.name}
+                    </span>
+                    {selected && <Check className="h-5 w-5 shrink-0 text-[var(--accent)]" strokeWidth={2.4} />}
+                  </button>
+                </React.Fragment>
+              );
+            })}
+          </div>
+        </Sheet>
+      )}
+    </>
+  );
+}
+
 function RakaFields({ n, title, surah, onSurah, start, setStart, end, setEnd, notes, setNotes, count, clearError }) {
   const labelCls = "label2 mb-1.5 block px-1 text-[12px] font-semibold";
   return (
@@ -2562,13 +2476,7 @@ function RakaFields({ n, title, surah, onSurah, start, setStart, end, setEnd, no
       <label className={labelCls}>
         السورة <span className="font-normal">· عدد آياتها {toArabicDigits(count)}</span>
       </label>
-      <select value={surah} onChange={(e) => onSurah(Number(e.target.value))} className="field">
-        {SURAHS_META.map((s) => (
-          <option key={s.number} value={s.number}>
-            {toArabicDigits(s.number)}. سورة {s.name}
-          </option>
-        ))}
-      </select>
+      <SurahPicker value={surah} onChange={onSurah} />
 
       <div className="mt-3 grid grid-cols-2 gap-3">
         <div>
@@ -2619,14 +2527,14 @@ function SectionModal({ initialData, defaultPrayer, onClose, onSave }) {
   const [prayer, setPrayer] = useState(initialData?.prayer || defaultPrayer || "maghrib");
   const [status, setStatus] = useState(initialData?.status || "mastered");
 
-  const [r1Surah, setR1Surah] = useState(initialData?.raka1?.surah || 93);
+  const [r1Surah, setR1Surah] = useState(initialData?.raka1?.surah || 1);
   const [r1Start, setR1Start] = useState(initialData?.raka1?.startAyah || 1);
-  const [r1End, setR1End] = useState(initialData?.raka1?.endAyah || 11);
+  const [r1End, setR1End] = useState(initialData?.raka1?.endAyah || 7);
   const [r1Notes, setR1Notes] = useState(initialData?.raka1?.notes || "");
 
-  const [r2Surah, setR2Surah] = useState(initialData?.raka2?.surah || 94);
+  const [r2Surah, setR2Surah] = useState(initialData?.raka2?.surah || 1);
   const [r2Start, setR2Start] = useState(initialData?.raka2?.startAyah || 1);
-  const [r2End, setR2End] = useState(initialData?.raka2?.endAyah || 8);
+  const [r2End, setR2End] = useState(initialData?.raka2?.endAyah || 7);
   const [r2Notes, setR2Notes] = useState(initialData?.raka2?.notes || "");
 
   const [formError, setFormError] = useState(null);
