@@ -6,7 +6,6 @@
 //   • تصفّح بالأزرار والأسهم والسحب، وفهرسٌ منبثق فيه بحثٌ بالاسم/النصّ وانتقالٌ برقم صفحة.
 //   • آخِر صفحةٍ تُحفظ في localStorage فيعود القارئ حيث ترك.
 // منقولٌ من MushafReader.tsx + الدوالّ المشتركة من MushafView.tsx (مشروع quran-circle).
-import { watchAudioStart } from '../data/audioWatchdog';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, List, ListMusic, Pause, Play, Search, X } from 'lucide-react';
 import {
@@ -470,7 +469,7 @@ function ayahAudioUrl(surah, ayah, reciterId) {
   return `https://everyayah.com/data/${reciterId}/${s}${a}.mp3`;
 }
 
-function MushafSvgPage({ pageNum, onFailed, nowPlayingKey, onPlay, onPlaySurah, onTafsir, onAyahsDiscovered }) {
+function MushafSvgPage({ pageNum, onFailed, nowPlayingKey, onPlay, onPlaySurah, onTafsir, onAyahsDiscovered, audioEnabled = true }) {
   const [svg, setSvg] = useState(() => cachedPageSvg(pageNum) ?? null);
   const hostRef = useRef(null);
   // نافذة الخيارات: {x,y (نسبة%ً داخل الحاوية)، surah, ayah} أو null.
@@ -631,6 +630,8 @@ function MushafSvgPage({ pageNum, onFailed, nowPlayingKey, onPlay, onPlaySurah, 
             role="menu"
             className="dialog-panel glass-strong flex min-w-[11rem] flex-col overflow-hidden rounded-2xl text-[14.5px] font-semibold shadow-[0_16px_40px_-10px_rgba(0,0,0,0.4)]"
           >
+            {audioEnabled && (
+              <>
             <button
               type="button"
               role="menuitem"
@@ -661,6 +662,8 @@ function MushafSvgPage({ pageNum, onFailed, nowPlayingKey, onPlay, onPlaySurah, 
               <span>تلاوة السورة</span>
             </button>
             <div className="hairline" />
+              </>
+            )}
             <button
               type="button"
               role="menuitem"
@@ -686,7 +689,7 @@ function MushafSvgPage({ pageNum, onFailed, nowPlayingKey, onPlay, onPlaySurah, 
 // القارئ
 // ============================================================================
 
-export default function MushafPage({ onClose }) {
+export default function MushafPage({ onClose, audioEnabled = true }) {
   const [data, setData] = useState(null);
   const [loadErr, setLoadErr] = useState(null);
   const [pageNum, setPageNum] = useState(() => {
@@ -792,9 +795,6 @@ export default function MushafPage({ onClose }) {
       setNowPlaying(null);
       setIsPaused(false);
     };
-    watchAudioStart(audio, (info) =>
-      setAudioMsg(`الصوت لم يبدأ بعد ٨ ثوانٍ (${info}) — تحقّق من الشبكة ومن مستوى صوت الوسائط`),
-    );
     audio.play().catch((e) => {
       if (e?.name === 'AbortError') return; // استُبدل بتشغيلٍ أحدث
       surahModeRef.current = null;
@@ -1268,6 +1268,7 @@ export default function MushafPage({ onClose }) {
                       nowPlayingKey={nowPlaying ? `${nowPlaying.surah}:${nowPlaying.ayah}` : null}
                       onPlay={playAyahAt}
                       onPlaySurah={playSurahFrom}
+                      audioEnabled={audioEnabled}
                       onTafsir={(sn, an) => setTafsirFor({ surah: sn, ayah: an })}
                       onAyahsDiscovered={setPageAyahList}
                     />

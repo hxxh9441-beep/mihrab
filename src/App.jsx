@@ -45,7 +45,7 @@ import MushafPage from './components/MushafPage';
 import SectionMushaf from './components/SectionMushaf';
 import NowPlayingBar from './components/NowPlayingBar';
 import Sheet from './components/Sheet';
-import { watchAudioStart } from './data/audioWatchdog';
+import TafsirSheet from './components/TafsirSheet';
 import { normalizeName } from './data/mushafData';
 
 // ==========================================
@@ -268,6 +268,17 @@ export default function App() {
     mode: null // 'single' | 'raka'
   });
   const audioRef = useRef(null);
+
+  // إظهار أزرار التلاوة الصوتيّة (يمكن إخفاؤها من الإعدادات لمن لا يستعملها).
+  const [audioEnabled, setAudioEnabled] = useState(() => {
+    try {
+      return localStorage.getItem("mihrab_audio") !== "off";
+    } catch {
+      return true;
+    }
+  });
+  // التفسير الميسّر من شاشة المراجعة: {surah, ayah} أو null.
+  const [tafsirFor, setTafsirFor] = useState(null);
 
   // حالة عدم انطفاء الشاشة (مفعل تلقائياً دائماً)
   const [wakeLockAlwaysOn, setWakeLockAlwaysOn] = useState(true);
@@ -529,11 +540,6 @@ export default function App() {
   // عنصر الصوت العاديّ: أيّ خطأٍ في التحميل/الفكّ يظهر برمزه بدل صمتٍ تامّ.
   const createAudio = () => {
     const a = new Audio();
-    a.addEventListener("play", () =>
-      watchAudioStart(a, (info) =>
-        showToast(`الصوت لم يبدأ بعد ٨ ثوانٍ (${info}) — تحقّق من الشبكة ومن مستوى صوت الوسائط`, "error")
-      )
-    );
     a.onerror = () => {
       const code = a.error?.code ?? "؟";
       showToast(`تعذّر تشغيل الصوت (رمز الخطأ ${code}) — تأكد من الاتصال بالإنترنت`, "error");
@@ -1089,50 +1095,6 @@ export default function App() {
     if (activeScreen === "settings") refreshCacheUsage();
   }, [activeScreen, refreshCacheUsage]);
 
-  // اختبار الصوت: نغمةٌ قصيرةٌ بطريقتين (عنصر <audio> وWeb Audio) مع حالة الجهاز، لتحديد سبب الصمت.
-  const [audioTest, setAudioTest] = useState(null);
-  const runAudioTest = async () => {
-    const lines = [];
-    const standalone = window.matchMedia("(display-mode: standalone)").matches;
-    lines.push(`الوضع: ${standalone ? "تطبيق مثبّت" : "متصفّح"}`);
-    // ١) عنصر <audio> بنغمةٍ مولَّدةٍ محلّيّاً (لا شبكة ولا عامل خدمة)
-    try {
-      const sr = 8000;
-      const n = sr; // ثانية
-      const buf = new ArrayBuffer(44 + n * 2);
-      const v = new DataView(buf);
-      const w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
-      w(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); w(8, "WAVEfmt ");
-      v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-      v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true);
-      v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, n * 2, true);
-      for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.sin((i / sr) * 2 * Math.PI * 440) * 12000, true);
-      const a = new Audio(URL.createObjectURL(new Blob([buf], { type: "audio/wav" })));
-      await a.play();
-      await new Promise((r) => setTimeout(r, 1200));
-      lines.push(`<audio>: تقدّم ${a.currentTime.toFixed(1)}ث، muted=${a.muted}، volume=${a.volume}`);
-    } catch (e) {
-      lines.push(`<audio>: فشل (${e?.name || e})`);
-    }
-    await new Promise((r) => setTimeout(r, 400));
-    // ٢) Web Audio
-    try {
-      const ctx = new (window.AudioContext || window.webkitAudioContext)();
-      await ctx.resume();
-      const osc = ctx.createOscillator();
-      osc.frequency.value = 660;
-      osc.connect(ctx.destination);
-      osc.start();
-      await new Promise((r) => setTimeout(r, 1000));
-      osc.stop();
-      lines.push(`WebAudio: الحالة ${ctx.state}، الزمن ${ctx.currentTime.toFixed(1)}ث`);
-      ctx.close();
-    } catch (e) {
-      lines.push(`WebAudio: فشل (${e?.name || e})`);
-    }
-    setAudioTest(lines);
-  };
-
   const handleClearCaches = async () => {
     try {
       for (const name of await caches.keys()) {
@@ -1147,8 +1109,18 @@ export default function App() {
 
   // حذف كل بيانات المستخدم: المقاطع والسجل والإعدادات. علامة «أُضيفت الأمثلة» تبقى حتى لا
   // تعود المقاطع التجريبيّة — يبدأ التطبيق فارغاً.
+  const toggleAudioEnabled = () => {
+    const next = !audioEnabled;
+    if (!next) stopAudio();
+    setAudioEnabled(next);
+    try {
+      localStorage.setItem("mihrab_audio", next ? "on" : "off");
+    } catch {}
+  };
+
   const wipeAllData = async () => {
     stopAudio();
+    setAudioEnabled(true);
     try {
       Object.keys(localStorage)
         .filter((k) => k.startsWith("mihrab") && k !== SEEDED_KEY)
@@ -1414,7 +1386,9 @@ export default function App() {
                       endAyah={raka.data.endAyah}
                       playingAyah={playingAyah}
                       onAyahTap={(ayah) =>
-                        playSingleAyah(raka.num, raka.data.surah, ayah, false)
+                        audioEnabled
+                          ? playSingleAyah(raka.num, raka.data.surah, ayah, false)
+                          : setTafsirFor({ surah: raka.data.surah, ayah })
                       }
                     />
                   </div>
@@ -1465,6 +1439,18 @@ export default function App() {
           />
                   <button
                     type="button"
+                    onClick={() => {
+                      const r = focusedRaka === 1 ? activeSection.raka1 : activeSection.raka2;
+                      const playing = playingState.mode && playingState.raka === focusedRaka ? playingState.ayah : null;
+                      setTafsirFor({ surah: r.surah, ayah: playing || r.startAyah });
+                    }}
+                    aria-label="التفسير الميسر"
+                    className="pressable flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-2xl bg-[var(--fill)] text-[var(--accent)]"
+                  >
+                    <BookOpen className="h-5 w-5" strokeWidth={1.8} />
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => handleToggleTodayPick(activeSection)}
                     aria-label="اعتماد مقطع اليوم"
                     className={`pressable flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-2xl ${
@@ -1498,6 +1484,20 @@ export default function App() {
                   </span>
                 </button>
 
+                <button
+                  type="button"
+                  onClick={() => {
+                    const r = focusedRaka === 1 ? activeSection.raka1 : activeSection.raka2;
+                    const playing = playingState.mode && playingState.raka === focusedRaka ? playingState.ayah : null;
+                    setTafsirFor({ surah: r.surah, ayah: playing || r.startAyah });
+                  }}
+                  aria-label="التفسير الميسر"
+                  className="pressable flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-2xl bg-[var(--fill)] text-[var(--accent)]"
+                  >
+                  <BookOpen className="h-5 w-5" strokeWidth={1.8} />
+                  </button>
+                {audioEnabled && (
+                <>
                 <div className="relative flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-2xl bg-[var(--fill)] text-[var(--accent)]">
                   <Mic className="h-5 w-5" strokeWidth={1.8} />
                   <select
@@ -1539,6 +1539,8 @@ export default function App() {
                     <Play className="h-5 w-5" strokeWidth={2} />
                   )}
                 </button>
+                </>
+                )}
               </div>
               )}
             </div>
@@ -1940,6 +1942,35 @@ export default function App() {
                   </SettingsRow>
                 </SettingsGroup>
 
+                <SettingsGroup
+                  title="التلاوة الصوتية"
+                  footer="إن لم تستعمل التلاوة فأوقفها لإخفاء أزرارها من المصحف وشاشة المراجعة. ملاحظة: على أندرويد قد لا يخرج الصوت من التطبيق المثبّت بعض الأحيان (لوحظ ذلك مع اختصارات متصفّح Brave)؛ إن حدث فافتح الموقع من المتصفّح مباشرةً أو ثبّته من Firefox أو Chrome."
+                >
+                  <SettingsRow
+                    as="button"
+                    icon={Volume2}
+                    tint="#8A5A2B"
+                    title="تفعيل التلاوة الصوتية"
+                    desc="أزرار الاستماع وتلاوة الآية والسورة"
+                    onClick={toggleAudioEnabled}
+                  >
+                    <span
+                      role="switch"
+                      aria-checked={audioEnabled}
+                      className={`relative h-[26px] w-[44px] shrink-0 rounded-full transition-colors ${
+                        audioEnabled ? "bg-emerald-500" : "bg-[var(--fill-strong)]"
+                      }`}
+                    >
+                      <span
+                        className={`absolute top-[3px] h-5 w-5 rounded-full bg-white shadow transition-all ${
+                          audioEnabled ? "right-[3px]" : "right-[21px]"
+                        }`}
+                      />
+                    </span>
+                  </SettingsRow>
+                </SettingsGroup>
+
+                {audioEnabled && (
                 <SettingsGroup title="القارئ المعتمد للتلاوة">
                   {RECITERS.map((r) => (
                     <SettingsRow
@@ -1959,20 +1990,7 @@ export default function App() {
                     />
                   ))}
                 </SettingsGroup>
-
-                <SettingsGroup
-                  title="اختبار الصوت"
-                  footer="يشغّل نغمتين قصيرتين (واحدةً لكلّ طريقة) بلا إنترنت. أخبرنا إن سمعتهما، مع النتيجة المعروضة."
-                >
-                  <SettingsRow
-                    as="button"
-                    icon={Volume2}
-                    tint="#8A5A2B"
-                    title="اختبار الصوت"
-                    desc={audioTest ? audioTest.join(" · ") : "تشغيل نغمة تجريبية"}
-                    onClick={runAudioTest}
-                  />
-                </SettingsGroup>
+                )}
 
                 <SettingsGroup
                   title="إدارة البيانات"
@@ -2166,8 +2184,12 @@ export default function App() {
         </AlertDialog>
       )}
 
+      {tafsirFor && (
+        <TafsirSheet surah={tafsirFor.surah} ayah={tafsirFor.ayah} onClose={() => setTafsirFor(null)} />
+      )}
+
       {/* قارئ المصحف الكامل — طبقةٌ كاملة (fixed inset-0 z-50) فوق أي شاشة */}
-      {showMushaf && <MushafPage onClose={() => setShowMushaf(false)} />}
+      {showMushaf && <MushafPage onClose={() => setShowMushaf(false)} audioEnabled={audioEnabled} />}
     </div>
   );
 }
