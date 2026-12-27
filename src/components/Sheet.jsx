@@ -17,7 +17,7 @@ export default function Sheet({ title, onClose, children }) {
         <div className="mx-auto mt-2 h-[5px] w-9 shrink-0 rounded-full bg-[var(--text-quran)]/20 sm:hidden" />
         <div className="flex shrink-0 items-center justify-between px-5 pb-3 pt-3">
           <h3 className="text-[18px] font-extrabold">{title}</h3>
-          <button type="button" aria-label="إغلاق" onClick={onClose} className="icon-btn !h-8 !w-8">
+          <button type="button" aria-label="إغلاق" onClick={onClose} className="icon-btn relative !h-8 !w-8 after:absolute after:-inset-1.5">
             <X className="h-4 w-4" strokeWidth={2.4} />
           </button>
         </div>

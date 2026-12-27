@@ -47,6 +47,18 @@ import NowPlayingBar from './components/NowPlayingBar';
 import Sheet from './components/Sheet';
 import TafsirSheet from './components/TafsirSheet';
 import { normalizeName } from './data/mushafData';
+import {
+  addRecitation,
+  cancelToday,
+  compareInDay,
+  dateFromISO,
+  editRecitation,
+  isRecordedOn,
+  newRecitationId,
+  removeRecitation,
+  shiftISO,
+  toLocalISODate
+} from './data/recitations';
 
 // ==========================================
 // 1. البيانات القرآنية: أسماء السور وعدد آياتها، وعدد كلمات كلّ آيةٍ لتقدير وقت التلاوة.
@@ -79,14 +91,7 @@ const getFormattedHijri = (dateObj = new Date()) => {
   }
 };
 
-// تاريخ اليوم بالتوقيت المحلّيّ للجهاز (YYYY-MM-DD). لا toISOString() — تلك تُرجع تاريخ
-// UTC، فكان «مقطع اليوم» يتبدّل الساعة ٣ فجراً بتوقيت السعودية بدل منتصف الليل.
-const toLocalISODate = (d) => {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-};
+// تاريخ اليوم بالتوقيت المحلّيّ للجهاز (YYYY-MM-DD)، لا UTC — وإلّا تبدّل «مقطع اليوم» الساعة ٣ فجراً.
 const getTodayISO = () => toLocalISODate(new Date());
 
 /** عدد الأيام التقويميّة بين لحظةٍ سابقةٍ واليوم (بالتوقيت المحلّيّ، لا فارق ٢٤ ساعة). */
@@ -101,6 +106,14 @@ const getSurahName = (surahNum) => {
   const found = SURAHS_META.find((s) => s.number === Number(surahNum));
   return found ? found.name : `سورة رقم ${surahNum}`;
 };
+
+/** «البقرة (١–٥) + آل عمران (١–٩)»، أو null لمقطعٍ محذوف. \u2060 يمنع انكسار السطر داخل مدى الآيات. */
+const describeSection = (sec) =>
+  sec
+    ? [sec.raka1, sec.raka2]
+        .map((r) => `${getSurahName(r.surah)} (${toArabicDigits(r.startAyah)}\u2060–\u2060${toArabicDigits(r.endAyah)})`)
+        .join(" + ")
+    : null;
 
 // ==========================================
 // التحقّق من صحّة المقاطع — مشتركٌ بين نافذة الإضافة/التعديل واستيراد النسخة الاحتياطيّة،
@@ -322,6 +335,9 @@ export default function App() {
   // قائمة إجراءات المقطع (Action Sheet) + عنوان الشريط العلويّ يظهر عند التمرير
   const [menuSection, setMenuSection] = useState(null);
   const [statusSheet, setStatusSheet] = useState(false);
+  // السجل: قائمة «⋯» لتلاوة، ولوحة الإضافة/التعديل ({item: null} للإضافة)
+  const [menuRecitation, setMenuRecitation] = useState(null);
+  const [recitationForm, setRecitationForm] = useState(null);
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 36);
@@ -332,11 +348,12 @@ export default function App() {
 
   // يظهر فورًا، ثم يدخل حالة "مغادرة" (leaving) قبل اختفائه الفعلي بمدّة أنيميشن الخروج
   // بالضبط (٢٥٠مل‌ث) — حتى يُرى تلاشيه خارجًا لا اختفاءً فجائيًّا بلا أثرٍ.
-  const showToast = useCallback((message, type = "success") => {
+  const showToast = useCallback((message, type = "success", action = null) => {
     clearTimeout(toastLeaveTimerRef.current);
     clearTimeout(toastRemoveTimerRef.current);
-    setToast({ message, type, leaving: false });
-    const readMs = Math.max(1500, message.length * 70); // الرسالة الطويلة تبقى حتى تُقرأ
+    setToast({ message, type, action, leaving: false });
+    // الرسالة الطويلة تبقى حتى تُقرأ، والتي فيها زرٌّ («تراجع») تبقى حتى يُلحق
+    const readMs = action ? 6000 : Math.max(1500, message.length * 70);
     toastLeaveTimerRef.current = setTimeout(() => {
       setToast((prev) => (prev?.message === message ? { ...prev, leaving: true } : prev));
     }, readMs);
@@ -480,6 +497,13 @@ export default function App() {
   const syncDataToDB = useCallback((newSections, newHistory) => {
     persistAll(newSections, newHistory);
   }, []);
+
+  /** يعتمد حالةً جديدةً للمقاطع والسجل معاً: في الواجهة وفي المخزنَين. */
+  const commit = (next) => {
+    setSections(next.sections);
+    setHistory(next.history);
+    syncDataToDB(next.sections, next.history);
+  };
 
   const activeSection = useMemo(
     () => sections.find((s) => s.id === activeSectionId) || null,
@@ -754,64 +778,62 @@ export default function App() {
   // زر: تحديد/إلغاء تحديد "مقطع اليوم" — تبديلٌ (toggle)، يبقى على الصفحة، لا ينقل
   // الصفحة، ويُبقي البطاقة في أعلى القائمة حتى تغيّر التاريخ أو الإلغاء اليدويّ.
   const handleToggleTodayPick = (section) => {
-    const todayStr = getTodayISO();
-    const isCurrentlyToday = section.todayPickDate === todayStr;
-    const now = Date.now();
-
-    if (isCurrentlyToday) {
-      // إلغاء التحديد: يرجع للترتيب الطبيعيّ فورًا، ويُحذف أحدث سجلٍّ لهذا اليوم إن وُجد
-      const updatedSections = sections.map((s) =>
-        s.id === section.id
-          ? (() => {
-              // يُعاد آخر موعد قراءةٍ كان قبل الاعتماد، فلا يبقى المقطع «قُرئ اليوم» بعد الإلغاء.
-              const { prevLastRecitedAt, ...rest } = s;
-              return {
-                ...rest,
-                todayPickDate: null,
-                ...(prevLastRecitedAt !== undefined ? { lastRecitedAt: prevLastRecitedAt } : {})
-              };
-            })()
-          : s
-      );
-      const idxToRemove = history.findIndex(
-        (h) => h.sectionId === section.id && h.dateISO === todayStr
-      );
-      const updatedHistory =
-        idxToRemove === -1 ? history : history.filter((_, i) => i !== idxToRemove);
-
-      setSections(updatedSections);
-      setHistory(updatedHistory);
-      syncDataToDB(updatedSections, updatedHistory);
+    const today = getTodayISO();
+    if (section.todayPickDate === today) {
+      // إلغاء التحديد: تُحذف تلاوة اليوم من السجل ويرجع المقطع لترتيبه قبلها
+      commit(cancelToday({ sections, history }, section.id, today));
       showToast("تم إلغاء تحديد مقطع اليوم");
       return;
     }
 
     // تحديدٌ جديد: يُثبَّت بأعلى القائمة ويتحوّل الزرّ أخضر، بلا خروجٍ من الصفحة
-    const updatedSections = sections.map((s) =>
-      s.id === section.id
-        ? { ...s, todayPickDate: todayStr, prevLastRecitedAt: s.lastRecitedAt || 0, lastRecitedAt: now }
-        : s
-    );
-    const alreadyLoggedToday = history.some(
-      (h) => h.sectionId === section.id && h.dateISO === todayStr
-    );
-    const updatedHistory = alreadyLoggedToday
-      ? history
-      : [
-          {
-            id: now,
-            sectionId: section.id,
-            prayer: section.prayer,
-            dateISO: todayStr,
-            dateHijri: getFormattedHijri(new Date())
-          },
-          ...history
-        ];
-
-    setSections(updatedSections);
-    setHistory(updatedHistory);
-    syncDataToDB(updatedSections, updatedHistory);
+    const item = {
+      id: newRecitationId(history),
+      sectionId: section.id,
+      prayer: section.prayer,
+      dateISO: today,
+      dateHijri: getFormattedHijri(new Date())
+    };
+    const next = addRecitation({ sections, history }, item, today);
+    commit(isRecordedOn(history, section.id, today) ? { ...next, history } : next);
     showToast(`تمّ تحديد مقطع صلاة ${getPrayerLabel(section.prayer)} كمقطع اليوم`);
+  };
+
+  // ===== تحرير السجل (الحساب في data/recitations.js) =====
+  /** حفظ لوحة التلاوة: إضافةٌ، أو تعديل اليوم والصلاة والمقطع. */
+  const handleSaveRecitation = ({ dateISO, prayer, sectionId }) => {
+    const today = getTodayISO();
+    const editing = recitationForm?.item;
+    if (dateISO > today || isRecordedOn(history, sectionId, dateISO, editing?.id)) return;
+    const patch = {
+      sectionId,
+      prayer,
+      dateISO,
+      dateHijri:
+        editing?.dateISO === dateISO && editing.dateHijri
+          ? editing.dateHijri
+          : getFormattedHijri(dateFromISO(dateISO))
+    };
+    commit(
+      editing
+        ? editRecitation({ sections, history }, editing.id, patch, today)
+        : addRecitation({ sections, history }, { id: newRecitationId(history), ...patch }, today)
+    );
+    setRecitationForm(null);
+    showToast(editing ? "تم تعديل التلاوة" : "تمت إضافة التلاوة إلى السجل");
+  };
+
+  /** حذفٌ فوريٌّ مع «تراجع». كلّ عمليّةٍ تغيّر البيانات تُظهر رسالتها فتُزيل الزرّ، فلا يمحو التراجع تغييراً أحدث. */
+  const handleDeleteRecitation = (item) => {
+    const before = { sections, history };
+    commit(removeRecitation(before, item.id, getTodayISO()));
+    showToast("حُذفت التلاوة", "success", {
+      label: "تراجع",
+      onClick: () => {
+        commit(before);
+        showToast("تمت استعادة التلاوة");
+      }
+    });
   };
 
   // تغيير مستوى الإتقان (🟢 | 🟡 | 🔴)
@@ -1255,6 +1277,15 @@ export default function App() {
         >
           <span className={`h-2 w-2 shrink-0 rounded-full ${toast.type === "error" ? "bg-rose-500" : "bg-emerald-500"}`} />
           <span>{toast.message}</span>
+          {toast.action && !toast.leaving && (
+            <button
+              type="button"
+              onClick={toast.action.onClick}
+              className="relative -my-1 ms-1 h-8 rounded-full bg-[var(--fill-strong)] px-3.5 font-bold text-[var(--accent)] after:absolute after:-inset-1.5"
+            >
+              {toast.action.label}
+            </button>
+          )}
         </div>
       )}
 
@@ -1538,7 +1569,7 @@ export default function App() {
                     } catch {}
                   }}
                   aria-label="تبديل الثيم"
-                  className="icon-btn"
+                  className="icon-btn relative after:absolute after:-inset-1"
                 >
                   {darkMode ? <Sun className="h-[18px] w-[18px]" /> : <Moon className="h-[18px] w-[18px]" />}
                 </button>
@@ -1707,6 +1738,11 @@ export default function App() {
             {/* ===== السجل اليومي ===== */}
             {activeScreen === "history" && (
               <div className="rise-in flex flex-col gap-5">
+                <button type="button" onClick={() => setRecitationForm({ item: null })} className="btn-primary w-full">
+                  <Plus className="h-5 w-5" strokeWidth={2.2} />
+                  <span>إضافة تلاوة</span>
+                </button>
+
                 <div className="card flex items-center justify-between gap-3 p-4">
                   <p className="label2 text-[13px] leading-relaxed">اضغط على أي تلاوة لفتح مقطعها ومراجعته.</p>
                   <span className="chip shrink-0 !text-[var(--accent)]">
@@ -1725,7 +1761,7 @@ export default function App() {
                   Object.entries(
                     history.reduce((acc, item) => {
                       const key = item.dateISO;
-                      if (!acc[key]) acc[key] = { dateISO: item.dateISO, dateHijri: item.dateHijri, items: [] };
+                      if (!acc[key]) acc[key] = { dateISO: item.dateISO, dateHijri: item.dateHijri || getFormattedHijri(dateFromISO(key)), items: [] };
                       acc[key].items.push(item);
                       return acc;
                     }, {})
@@ -1743,37 +1779,44 @@ export default function App() {
                             <span className="label2 font-mono text-[11px]">{group.dateISO}</span>
                           </div>
                           <div className="card overflow-hidden">
-                            {group.items.map((hItem, i) => {
+                            {[...group.items].sort(compareInDay).map((hItem, i) => {
                               const sec = sections.find((s) => s.id === hItem.sectionId);
                               return (
                                 <React.Fragment key={hItem.id}>
                                   {i > 0 && <div className="hairline ms-4" />}
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      if (sec) {
-                                        setActiveSectionId(sec.id);
-                                        setActiveScreen("review");
-                                      } else {
-                                        showToast("هذا المقطع تم حذفه من القائمة", "error");
-                                      }
-                                    }}
-                                    className="pressable flex w-full items-center gap-3 px-4 py-3 text-right"
-                                  >
-                                    <span className="chip !bg-[var(--accent)] !text-[var(--on-accent)]">
-                                      {getPrayerLabel(hItem.prayer)}
-                                    </span>
-                                    {sec ? (
-                                      <span className="min-w-0 flex-1 text-[13.5px] font-semibold leading-snug">
-                                        {getSurahName(sec.raka1.surah)} ({toArabicDigits(sec.raka1.startAyah)}–
-                                        {toArabicDigits(sec.raka1.endAyah)}) + {getSurahName(sec.raka2.surah)} (
-                                        {toArabicDigits(sec.raka2.startAyah)}–{toArabicDigits(sec.raka2.endAyah)})
+                                  <div className="flex items-center pe-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        if (sec) {
+                                          setActiveSectionId(sec.id);
+                                          setActiveScreen("review");
+                                        } else {
+                                          showToast("هذا المقطع تم حذفه من القائمة", "error");
+                                        }
+                                      }}
+                                      className="pressable flex min-h-[52px] min-w-0 flex-1 items-center gap-3 py-3 pe-1 ps-4 text-right"
+                                    >
+                                      <span className="chip !bg-[var(--accent)] !text-[var(--on-accent)]">
+                                        {getPrayerLabel(hItem.prayer)}
                                       </span>
-                                    ) : (
-                                      <span className="label2 flex-1 text-[13px]">مقطع محذوف</span>
-                                    )}
-                                    <ChevronLeft className="label2 h-4 w-4 shrink-0" />
-                                  </button>
+                                      {sec ? (
+                                        <span className="min-w-0 flex-1 text-[13.5px] font-semibold leading-snug">
+                                          {describeSection(sec)}
+                                        </span>
+                                      ) : (
+                                        <span className="label2 flex-1 text-[13px]">مقطع محذوف</span>
+                                      )}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      aria-label="خيارات التلاوة"
+                                      onClick={() => setMenuRecitation(hItem)}
+                                      className="pressable flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[var(--accent)]"
+                                    >
+                                      <MoreHorizontal className="h-5 w-5" />
+                                    </button>
+                                  </div>
                                 </React.Fragment>
                               );
                             })}
@@ -2037,6 +2080,49 @@ export default function App() {
         </Sheet>
       )}
 
+      {/* قائمة «⋯» لتلاوةٍ في السجل */}
+      {menuRecitation && (
+        <Sheet title={`تلاوة ${getPrayerLabel(menuRecitation.prayer)}`} onClose={() => setMenuRecitation(null)}>
+          <p className="label2 -mt-1 mb-3 text-[13px] font-medium leading-relaxed">
+            {menuRecitation.dateHijri}
+            <br />
+            {describeSection(sections.find((s) => s.id === menuRecitation.sectionId)) || "مقطع محذوف"}
+          </p>
+          <div className="card overflow-hidden">
+            <SheetAction
+              icon={Edit3}
+              label="تعديل"
+              onClick={() => {
+                setRecitationForm({ item: menuRecitation });
+                setMenuRecitation(null);
+              }}
+            />
+            <div className="hairline ms-14" />
+            <SheetAction
+              icon={Trash2}
+              label="حذف"
+              danger
+              onClick={() => {
+                handleDeleteRecitation(menuRecitation);
+                setMenuRecitation(null);
+              }}
+            />
+          </div>
+        </Sheet>
+      )}
+
+      {recitationForm && (
+        <RecitationSheet
+          item={recitationForm.item}
+          sections={sections}
+          history={history}
+          defaultPrayer={selectedPrayer}
+          formatLastRecited={formatLastRecited}
+          onClose={() => setRecitationForm(null)}
+          onSave={handleSaveRecitation}
+        />
+      )}
+
       {/* تأكيد الحذف — لا حذف فوريّ بلا تأكيد */}
       {confirmDeleteSection && (
         <AlertDialog
@@ -2219,7 +2305,7 @@ function Segmented({ options, value, onChange, ariaLabel }) {
             role="radio"
             aria-checked={active}
             onClick={() => onChange(o.id)}
-            className={`relative z-10 flex h-9 items-center justify-center gap-1.5 rounded-[11px] text-[13.5px] transition-colors duration-200 ${
+            className={`relative z-10 flex h-9 items-center justify-center gap-1.5 rounded-[11px] text-[13.5px] transition-colors duration-200 after:absolute after:inset-x-0 after:-inset-y-1 ${
               active ? "font-bold" : "label2 font-semibold"
             }`}
           >
@@ -2686,6 +2772,137 @@ function SectionModal({ initialData, defaultPrayer, onClose, onSave }) {
           </button>
         </div>
       </form>
+    </Sheet>
+  );
+}
+
+// ==========================================
+// إضافة تلاوةٍ إلى السجل أو تعديلها (ورقةٌ سفليّة): اليوم ← الصلاة ← المقطع
+// ==========================================
+function RecitationSheet({ item, sections, history, defaultPrayer, formatLastRecited, onClose, onSave }) {
+  // «اليوم» لحظة فتح اللوحة: يبقى التاريخ المعروض هو المحفوظ ولو جاوزنا منتصف الليل وهي مفتوحة.
+  const [today] = useState(getTodayISO);
+  const yesterday = shiftISO(today, -1);
+  const dayOf = (iso) => (iso === today ? "today" : iso === yesterday ? "yesterday" : "other");
+
+  // الإضافة تبدأ بأمس: تلاوة اليوم تُعتمد عادةً من المقطع نفسه، وهذه لما نُسي.
+  const [dateISO, setDateISO] = useState(item?.dateISO ?? yesterday);
+  const [day, setDay] = useState(() => dayOf(item?.dateISO ?? yesterday));
+  const [prayer, setPrayer] = useState(item?.prayer ?? defaultPrayer);
+  const [sectionId, setSectionId] = useState(() =>
+    sections.some((s) => s.id === item?.sectionId) ? item.sectionId : null
+  );
+  const selectedRef = useRef(null);
+  useEffect(() => {
+    selectedRef.current?.scrollIntoView({ block: "nearest" });
+  }, []);
+
+  // المقطع المرتبط بالتلاوة يظهر مع صلاتها ولو نُقل لاحقاً إلى صلاةٍ أخرى.
+  const list = sections
+    .filter((s) => s.prayer === prayer || (item && s.id === item.sectionId && prayer === item.prayer))
+    .sort((a, b) => (a.lastRecitedAt || 0) - (b.lastRecitedAt || 0));
+
+  const isRecorded = (id) => isRecordedOn(history, id, dateISO, item?.id);
+  const dateError = !dateISO ? "اختر التاريخ" : dateISO > today ? "لا يمكن اختيار تاريخٍ مستقبليّ" : null;
+  const ready = !dateError && list.some((s) => s.id === sectionId) && !isRecorded(sectionId);
+
+  const pickDay = (d) => {
+    setDay(d);
+    if (d !== "other") setDateISO(d === "today" ? today : yesterday);
+  };
+
+  const labelCls = "label2 mb-1.5 block px-1 text-[12px] font-semibold";
+
+  return (
+    <Sheet title={item ? "تعديل التلاوة" : "إضافة تلاوة"} onClose={onClose}>
+      <div className="flex flex-col gap-4 pb-1">
+        <div>
+          <span className={labelCls}>اليوم</span>
+          <Segmented
+            ariaLabel="اليوم"
+            value={day}
+            onChange={pickDay}
+            options={[
+              { id: "today", label: "اليوم" },
+              { id: "yesterday", label: "أمس" },
+              { id: "other", label: "تاريخ آخر" },
+            ]}
+          />
+          {day === "other" && (
+            <input
+              type="date"
+              aria-label="تاريخ التلاوة"
+              min="2000-01-01"
+              max={today}
+              value={dateISO}
+              onChange={(e) => setDateISO(e.target.value)}
+              className="field mt-2.5 min-w-0 appearance-none"
+            />
+          )}
+          <p
+            role={dateError ? "alert" : undefined}
+            className={`mt-2 px-1 text-[12.5px] font-semibold ${dateError ? "text-rose-600" : "label2"}`}
+          >
+            {dateError || getFormattedHijri(dateFromISO(dateISO))}
+          </p>
+        </div>
+
+        <div>
+          <span className={labelCls}>الصلاة</span>
+          <Segmented
+            ariaLabel="الصلاة"
+            value={prayer}
+            onChange={setPrayer}
+            options={PRAYER_TABS.map((t) => ({ id: t.id, label: t.label }))}
+          />
+        </div>
+
+        <div>
+          <span className={labelCls}>المقطع · الأقدم قراءةً أولًا</span>
+          <div role="radiogroup" aria-label="المقطع" className="card max-h-[36dvh] overflow-y-auto">
+            {list.length === 0 && (
+              <p className="label2 px-4 py-6 text-center text-[14px]">لا توجد مقاطع في هذه الصلاة</p>
+            )}
+            {list.map((s, i) => {
+              const recorded = isRecorded(s.id);
+              const selected = s.id === sectionId && !recorded;
+              return (
+                <React.Fragment key={s.id}>
+                  {i > 0 && <div className="hairline ms-4" />}
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    disabled={recorded}
+                    ref={selected ? selectedRef : null}
+                    onClick={() => setSectionId(s.id)}
+                    className={`pressable flex min-h-[56px] w-full items-center gap-3 px-4 py-2.5 text-right ${
+                      selected ? "bg-[var(--fill)]" : ""
+                    } ${recorded ? "opacity-50" : ""}`}
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[13.5px] font-semibold leading-snug">{describeSection(s)}</span>
+                      <span className="label2 mt-0.5 block text-[12px] font-medium">
+                        {recorded ? "مسجّل في هذا اليوم" : formatLastRecited(s.lastRecitedAt)}
+                      </span>
+                    </span>
+                    {selected && <Check className="h-5 w-5 shrink-0 text-[var(--accent)]" strokeWidth={2.4} />}
+                  </button>
+                </React.Fragment>
+              );
+            })}
+          </div>
+        </div>
+
+        <button
+          type="button"
+          disabled={!ready}
+          onClick={() => onSave({ dateISO, prayer, sectionId })}
+          className="btn-primary w-full disabled:opacity-40"
+        >
+          {item ? "حفظ التعديل" : "إضافة إلى السجل"}
+        </button>
+      </div>
     </Sheet>
   );
 }
