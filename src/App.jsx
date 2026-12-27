@@ -1265,18 +1265,19 @@ export default function App() {
         // fixed: تثبَّت على الشاشة الفعليّة مهما كان تمرير الصفحة أو شريط عنوان المتصفّح
         // (100dvh/100vh تختلف على الجوّال فكانت الشاشة تنزلق ويظهر فراغٌ أسفلها).
         <div className="fixed inset-0 z-10 flex flex-col overflow-hidden bg-[var(--bg-main)]">
+          {/* الأشرطة مضغوطةٌ لتكبر صفحة المصحف؛ after على الأزرار يمدّ اللمس إلى ٤٤px على الأقلّ في الفراغ حولها. */}
           {/* شريط علويّ زجاجيّ: رجوع · مستوى الإتقان · مشاركة وثيم */}
           <header className="glass-bar relative z-20 shrink-0 pt-[env(safe-area-inset-top)]">
-            <div className="flex h-[52px] items-center justify-between gap-2 px-3">
+            <div className="flex h-[46px] items-center justify-between gap-2 px-3">
               <button
                 type="button"
                 onClick={() => {
                   stopAudio();
                   setActiveScreen("home");
                 }}
-                className="pressable flex h-9 shrink-0 items-center gap-0.5 rounded-full bg-[var(--fill)] pe-3.5 ps-2 text-[14px] font-semibold text-[var(--accent)]"
+                className="pressable relative flex h-8 shrink-0 items-center gap-0.5 rounded-full bg-[var(--fill)] pe-3 ps-2 text-[13.5px] after:absolute after:inset-x-0 after:-inset-y-1.5 font-semibold text-[var(--accent)]"
               >
-                <ChevronRight className="h-[18px] w-[18px]" strokeWidth={2.2} />
+                <ChevronRight className="h-4 w-4" strokeWidth={2.2} />
                 <span>رجوع</span>
               </button>
 
@@ -1284,21 +1285,21 @@ export default function App() {
                 type="button"
                 onClick={() => setStatusSheet(true)}
                 aria-label="تغيير مستوى الإتقان"
-                className="pressable flex h-9 min-w-0 items-center gap-2 rounded-full bg-[var(--fill)] px-3.5 text-[13px] font-bold"
+                className="pressable relative flex h-8 min-w-0 items-center gap-2 rounded-full bg-[var(--fill)] px-3 text-[13px] after:absolute after:inset-x-0 after:-inset-y-1.5 font-bold"
               >
                 <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${(STATUS_META[activeSection.status] || STATUS_META.review).dot}`} />
                 <span className="truncate">{(STATUS_META[activeSection.status] || STATUS_META.review).label}</span>
                 <ChevronDown className="label2 h-3.5 w-3.5 shrink-0" />
               </button>
 
-              <div className="flex shrink-0 items-center gap-1.5">
+              <div className="flex shrink-0 items-center gap-3">
                 <button
                   type="button"
                   onClick={() => handleShareSection(activeSection)}
                   aria-label="مشاركة المقطع"
-                  className="icon-btn"
+                  className="icon-btn relative !h-8 !w-8 after:absolute after:-inset-1.5"
                 >
-                  <Share2 className="h-[17px] w-[17px]" strokeWidth={1.8} />
+                  <Share2 className="h-4 w-4" strokeWidth={1.8} />
                 </button>
                 <button
                   type="button"
@@ -1310,9 +1311,9 @@ export default function App() {
                     } catch {}
                   }}
                   aria-label="تبديل مظهر العرض"
-                  className="icon-btn"
+                  className="icon-btn relative !h-8 !w-8 after:absolute after:-inset-1.5"
                 >
-                  {darkMode ? <Sun className="h-[17px] w-[17px]" /> : <Moon className="h-[17px] w-[17px]" />}
+                  {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
                 </button>
               </div>
             </div>
@@ -1320,7 +1321,7 @@ export default function App() {
 
           {/* الركعة الأولى يميناً · التفسير في منتصف الشاشة · الركعة الثانية يساراً. زرّا الركعتين متساويان
               دائماً، ومكان التفسير لا يتأثّر بظهور المشغّل في اللوحة السفليّة. */}
-          <div role="group" aria-label="تبديل الركعة" className="flex h-12 shrink-0 items-stretch gap-2 px-3 pt-1.5">
+          <div role="group" aria-label="تبديل الركعة" className="relative z-10 flex h-[42px] shrink-0 items-stretch gap-2 px-3 pt-1">
             <RakaTab
               n={1}
               name={getSurahName(activeSection.raka1.surah)}
@@ -1337,9 +1338,9 @@ export default function App() {
                 })
               }
               aria-label="التفسير الميسر"
-              className="pressable relative flex w-[52px] shrink-0 items-center justify-center rounded-[14px] bg-[var(--fill)] text-[var(--accent)] after:absolute after:inset-x-0 after:-top-1.5 after:bottom-0"
+              className="pressable relative flex w-[52px] shrink-0 items-center justify-center rounded-[13px] bg-[var(--fill)] text-[var(--accent)] after:absolute after:inset-x-0 after:-bottom-[3px] after:-top-1"
             >
-              <BookOpen className="h-5 w-5" strokeWidth={1.8} />
+              <BookOpen className="h-[18px] w-[18px]" strokeWidth={1.8} />
             </button>
             <RakaTab
               n={2}
@@ -1350,7 +1351,7 @@ export default function App() {
           </div>
 
           {/* صفحة المصحف الحقيقيّة — حافّةً إلى حافّة */}
-          <main className="flex min-h-0 flex-1 flex-col overflow-hidden px-1">
+          <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
             {[
               { num: 1, data: activeSection.raka1 },
               { num: 2, data: activeSection.raka2 },
@@ -1378,10 +1379,10 @@ export default function App() {
           </main>
 
           {/* لوحةٌ زجاجيّةٌ سفليّة: الملاحظة، المشغّل، وأزرار الإجراء */}
-          <footer className="shrink-0 px-2 pb-[max(10px,env(safe-area-inset-bottom))]">
-            <div className="glass-strong rounded-[24px] px-2.5 py-[7px] shadow-[0_14px_40px_-14px_rgba(40,20,5,0.35)]">
+          <footer className="shrink-0 px-2 pb-[max(7px,env(safe-area-inset-bottom))]">
+            <div className="glass-strong rounded-[19px] px-2 py-1 shadow-[0_14px_40px_-14px_rgba(40,20,5,0.35)]">
 
-              {/* صفٌّ واحدٌ بارتفاعٍ ثابت (٥٢px): المشغّل أثناء تلاوة الركعة، وإلّا أزرار الإجراء —
+              {/* صفٌّ واحدٌ بارتفاعٍ ثابت (٤٨px): المشغّل أثناء تلاوة الركعة، وإلّا أزرار الإجراء —
                   فلا يتغيّر حجم صفحة المصحف بين التشغيل والإيقاف. */}
               {showPlayer ? (
                 <NowPlayingBar
@@ -1407,7 +1408,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => handleToggleTodayPick(activeSection)}
-                  className={`pressable flex h-[52px] min-w-0 flex-1 items-center justify-center gap-2 rounded-2xl px-3 text-[14.5px] font-bold ${
+                  className={`pressable flex h-12 min-w-0 flex-1 items-center justify-center gap-2 rounded-[15px] px-3 text-[14px] font-bold ${
                     activeSection.todayPickDate === getTodayISO()
                       ? "bg-emerald-600 text-white"
                       : "bg-[var(--accent)] text-[var(--on-accent)]"
@@ -1426,8 +1427,8 @@ export default function App() {
 
                 {audioEnabled && (
                 <>
-                <div className="relative flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-2xl bg-[var(--fill)] text-[var(--accent)]">
-                  <Mic className="h-5 w-5" strokeWidth={1.8} />
+                <div className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-[15px] bg-[var(--fill)] text-[var(--accent)]">
+                  <Mic className="h-[18px] w-[18px]" strokeWidth={1.8} />
                   <select
                   aria-label="اختيار القارئ"
                   value={reciter}
@@ -1451,16 +1452,16 @@ export default function App() {
                     playFullRaka(focusedRaka, focusedRakaData);
                   }}
                   aria-label="استماع"
-                  className={`pressable flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-2xl ${
+                  className={`pressable flex h-12 w-12 shrink-0 items-center justify-center rounded-[15px] ${
                     playingState.isPlaying && playingState.raka === focusedRaka
                       ? "bg-[var(--fill-strong)] text-[var(--accent)]"
                       : "bg-[var(--fill)] text-[var(--accent)]"
                   }`}
                 >
                   {playingState.isPlaying && playingState.raka === focusedRaka ? (
-                    <Pause className="h-5 w-5" strokeWidth={2} />
+                    <Pause className="h-[18px] w-[18px]" strokeWidth={2} />
                   ) : (
-                    <Play className="h-5 w-5" strokeWidth={2} />
+                    <Play className="h-[18px] w-[18px]" strokeWidth={2} />
                   )}
                 </button>
                 </>
@@ -2172,7 +2173,7 @@ function RakaTab({ n, name, active, onClick }) {
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={`pressable flex min-w-0 flex-1 basis-0 items-center justify-center gap-1.5 rounded-[14px] px-1.5 text-[13.5px] ${
+      className={`pressable relative flex min-w-0 flex-1 basis-0 items-center justify-center gap-1.5 rounded-[13px] px-1.5 text-[13px] after:absolute after:inset-x-0 after:-bottom-[3px] after:-top-1 ${
         active ? "bg-[var(--accent)] font-bold text-[var(--on-accent)]" : "label2 bg-[var(--fill)] font-semibold"
       }`}
     >

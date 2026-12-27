@@ -34,17 +34,21 @@ export default function NowPlayingBar({
   // حتى يبقى لاسم السورة والقارئ متّسعٌ.
   // الترتيب RTL (السابق يميناً والتالي يساراً) وأيقونات lucide مرسومةٌ لـLTR فتُعكس لتشير إلى الخارج.
   const btnSize = inline ? 'h-8 w-8 min-[360px]:h-9 min-[360px]:w-9' : 'h-9 w-9';
+  // مساحة اللمس في inline: ٤٤px عرضاً على الأقلّ — تمتدّ (after) إلى حافّة اللوحة أو طرف خانة الاسم،
+  // فلا تتّسع الأزرار نفسها على حساب اسم السورة.
+  const hit = (side) =>
+    inline ? `relative after:absolute after:inset-y-[-8px] ${side === 'start' ? 'after:-right-4 after:left-0' : 'after:-left-4 after:right-0'}` : '';
   const ghostBtn = `flex ${btnSize} shrink-0 items-center justify-center rounded-full text-[var(--accent)] transition active:scale-[0.9] disabled:opacity-30`;
 
   const panel = (
     <div
       className={`pointer-events-auto flex w-full items-center ${
         inline
-          ? 'rise-in h-[52px] min-w-0 rounded-2xl bg-[var(--fill)] px-1 min-[380px]:gap-0.5 min-[380px]:px-1.5'
+          ? 'rise-in h-12 min-w-0 rounded-[15px] bg-[var(--fill)] px-1 min-[380px]:gap-0.5 min-[380px]:px-1.5'
           : 'glass-strong max-w-lg rounded-[24px] px-1 py-2 min-[390px]:gap-1.5 min-[390px]:px-2.5 shadow-[0_14px_40px_-12px_rgba(40,20,5,0.4)]'
       }`}
     >
-      <button type="button" onClick={onPrev} disabled={!canPrev} aria-label="الآية السابقة" className={ghostBtn}>
+      <button type="button" onClick={onPrev} disabled={!canPrev} aria-label="الآية السابقة" className={`${ghostBtn} ${hit('start')}`}>
         <SkipBack className="h-[17px] w-[17px] -scale-x-100" strokeWidth={1.9} fill="currentColor" />
       </button>
 
@@ -52,7 +56,7 @@ export default function NowPlayingBar({
         type="button"
         onClick={onTogglePlay}
         aria-label={isPlaying ? 'إيقافٌ مؤقّت' : 'تشغيل'}
-        className={`flex ${inline ? 'h-10 w-10' : 'h-11 w-11'} shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)] transition active:scale-[0.92]`}
+        className={`flex ${inline ? 'relative z-10 h-[38px] w-[38px] after:absolute after:-inset-x-[3px] after:-inset-y-[5px]' : 'h-11 w-11'} shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)] transition active:scale-[0.92]`}
       >
         {isPlaying ? (
           <Pause className="h-5 w-5" strokeWidth={2} fill="currentColor" />
@@ -61,7 +65,7 @@ export default function NowPlayingBar({
         )}
       </button>
 
-      <button type="button" onClick={onNext} disabled={!canNext} aria-label="الآية التالية" className={ghostBtn}>
+      <button type="button" onClick={onNext} disabled={!canNext} aria-label="الآية التالية" className={`${ghostBtn} ${hit('end')}`}>
         <SkipForward className="h-[17px] w-[17px] -scale-x-100" strokeWidth={1.9} fill="currentColor" />
       </button>
 
@@ -86,7 +90,7 @@ export default function NowPlayingBar({
         onClick={onToggleRepeat}
         aria-label="تكرار الآية"
         aria-pressed={repeatOne}
-        className={`flex ${btnSize} shrink-0 items-center justify-center rounded-full transition active:scale-[0.9] ${
+        className={`flex ${btnSize} ${hit('start')} shrink-0 items-center justify-center rounded-full transition active:scale-[0.9] ${
           repeatOne ? 'bg-[var(--fill-strong)] text-[var(--accent)]' : 'label2'
         }`}
       >
@@ -97,7 +101,7 @@ export default function NowPlayingBar({
         type="button"
         onClick={onClose}
         aria-label="إغلاق المشغّل"
-        className={`label2 flex ${btnSize} shrink-0 items-center justify-center rounded-full transition active:scale-[0.9]`}
+        className={`label2 flex ${btnSize} ${hit('end')} shrink-0 items-center justify-center rounded-full transition active:scale-[0.9]`}
       >
         <X className="h-4 w-4" strokeWidth={2} />
       </button>

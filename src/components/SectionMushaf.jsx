@@ -72,7 +72,7 @@ function SvgPage({ pageNum, focus, onAyahTap, playingAyah }) {
     const vb = svgEl.viewBox && svgEl.viewBox.baseVal;
     if (!vb || !vb.width || !vb.height) return;
     const ratio = vb.width / vb.height;
-    // العرض المتاح بعد حشوة الحاوية الأفقيّة (px-2)، وإلّا تجاوزت الصفحة حافّة الشاشة.
+    // العرض المتاح بعد حشوة الحاوية الأفقيّة (px-1)، وإلّا تجاوزت الصفحة حافّة الشاشة.
     const cs = getComputedStyle(box);
     const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
     const availW = (box.clientWidth || host.clientWidth) - padX;
@@ -142,7 +142,7 @@ function SvgPage({ pageNum, focus, onAyahTap, playingAyah }) {
   }
 
   return (
-    <div className="flex h-full w-full items-center justify-center overflow-hidden px-2">
+    <div className="flex h-full w-full items-center justify-center overflow-hidden px-1">
       <div
         ref={hostRef}
         onClick={handleClick}
