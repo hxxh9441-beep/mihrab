@@ -1292,12 +1292,12 @@ export default function App() {
                 <ChevronDown className="label2 h-3.5 w-3.5 shrink-0" />
               </button>
 
-              <div className="flex shrink-0 items-center gap-3">
+              <div className="flex shrink-0 items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => handleShareSection(activeSection)}
                   aria-label="مشاركة المقطع"
-                  className="icon-btn relative !h-8 !w-8 after:absolute after:-inset-1.5"
+                  className="icon-btn relative !h-8 !w-8 after:absolute after:-inset-y-1.5 after:-left-[3px] after:-right-[9px]"
                 >
                   <Share2 className="h-4 w-4" strokeWidth={1.8} />
                 </button>
@@ -1311,7 +1311,7 @@ export default function App() {
                     } catch {}
                   }}
                   aria-label="تبديل مظهر العرض"
-                  className="icon-btn relative !h-8 !w-8 after:absolute after:-inset-1.5"
+                  className="icon-btn relative !h-8 !w-8 after:absolute after:-inset-y-1.5 after:-left-[9px] after:-right-[3px]"
                 >
                   {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
                 </button>

@@ -217,7 +217,7 @@ export default function SectionMushaf({ surah, startAyah, endAyah, onAyahTap, pl
     .section-mushaf-svg svg .mushaf-dim { opacity: .22; }
     .section-mushaf-svg svg .mushaf-in-range { opacity: 1; }
     .section-mushaf-svg svg .mushaf-playing { opacity: 1 !important; }
-    .section-mushaf-svg svg .mushaf-band rect { fill: var(--accent); opacity: 0.26; }
+    .section-mushaf-svg svg .mushaf-band { fill: var(--accent); opacity: 0.26; }
   `;
 
   if (!pages.length) {

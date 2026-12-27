@@ -197,7 +197,9 @@ export function clearAyahBand(svgEl, kind) {
 /**
  * يرسم شريطاً ملوّناً شفّافاً خلف سطور الآية — تظليلٌ حقيقيٌّ كما في المصاحف الإلكترونيّة، بدل
  * الاكتفاء بتغيير لون الحرف (كان خفيّاً على النصّ الأسود). لكلّ سطرٍ تقع فيه كلماتُ الآية
- * مستطيلٌ يمتدّ من أوّل كلمةٍ منها إلى آخرها وبارتفاع السطر. يُرسم في طبقةٍ خلف النصّ.
+ * مستطيلٌ يمتدّ من أوّل كلمةٍ منها إلى آخرها وبارتفاع السطر، وبين كلّ سطرين متتاليين مستطيلٌ
+ * يصلهما. يُرسم في طبقةٍ خلف النصّ. المستطيلات بلونٍ كامل والشفافيّة على المجموعة (.mushaf-band)
+ * في CSS، فلا يتضاعف اللون حيث تتداخل — لا تنقل الشفافيّة إلى rect.
  * (ملفّات SVG بلا transform، فإحداثيّات getBBox للكلمة والسطر في فضاءٍ واحد.)
  */
 export function paintAyahBand(svgEl, surah, ayah, kind = 'tap') {
@@ -220,23 +222,53 @@ export function paintAyahBand(svgEl, surah, ayah, kind = 'tap') {
   layer.setAttribute('pointer-events', 'none');
   const PAD_X = 2.2;
   const PAD_Y = 1.2;
-  for (const [line, ws] of byLine) {
-    const lb = line.getBBox();
+  const RADIUS = 3;
+  const EDGE_SNAP = 3;
+  const extent = (els) => {
     let x0 = Infinity;
     let x1 = -Infinity;
-    for (const w of ws) {
-      const b = w.getBBox();
+    for (const el of els) {
+      const b = el.getBBox();
+      if (!b.width) continue;
       x0 = Math.min(x0, b.x);
       x1 = Math.max(x1, b.x + b.width);
     }
+    return [x0, x1];
+  };
+  const addRect = (x0, x1, y0, y1, rx) => {
     const r = document.createElementNS(SVG_NS, 'rect');
-    r.setAttribute('x', x0 - PAD_X);
-    r.setAttribute('y', lb.y - PAD_Y);
-    r.setAttribute('width', x1 - x0 + PAD_X * 2);
-    r.setAttribute('height', lb.height + PAD_Y * 2);
-    r.setAttribute('rx', 3);
+    r.setAttribute('x', x0);
+    r.setAttribute('y', y0);
+    r.setAttribute('width', x1 - x0);
+    r.setAttribute('height', y1 - y0);
+    if (rx) r.setAttribute('rx', rx);
     layer.appendChild(r);
-  }
+  };
+
+  // أطراف السطور الممتلئة تتفاوت بأقلّ من وحدتين، فنحاذيها لعمود النصّ حتى تستقيم حافّة التظليل.
+  const [colX0, colX1] = extent(svgEl.querySelectorAll('[data-surah][data-aya]'));
+  const bands = [...byLine]
+    .map(([line, ws]) => {
+      const lb = line.getBBox();
+      const [x0, x1] = extent(ws);
+      return {
+        x0: (x0 - colX0 < EDGE_SNAP ? colX0 : x0) - PAD_X,
+        x1: (colX1 - x1 < EDGE_SNAP ? colX1 : x1) + PAD_X,
+        y0: lb.y - PAD_Y,
+        y1: lb.y + lb.height + PAD_Y,
+      };
+    })
+    .sort((a, b) => a.y0 - b.y0);
+
+  bands.forEach((b, i) => {
+    addRect(b.x0, b.x1, b.y0, b.y1, RADIUS);
+    const next = bands[i + 1];
+    if (!next) return;
+    // الوصلة من منتصف السطر إلى منتصف التالي: تسدّ الفراغ بينهما وتجاويف الزوايا المدوّرة.
+    const x0 = Math.max(b.x0, next.x0);
+    const x1 = Math.min(b.x1, next.x1);
+    if (x1 - x0 > RADIUS * 2) addRect(x0, x1, (b.y0 + b.y1) / 2, (next.y0 + next.y1) / 2);
+  });
   // خلف كلّ شيء: قبل أوّل عنصرٍ مرسوم (بعد title/desc)
   const firstDrawn = [...svgEl.children].find((c) => c.tagName === 'g');
   svgEl.insertBefore(layer, firstDrawn || null);

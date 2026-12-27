@@ -1165,9 +1165,9 @@ export default function MushafPage({ onClose, audioEnabled = true, onReciterChan
         }
         /* التظليل: شريطٌ شفّافٌ خلف الآية (يُرسم في mushafSvg.js) + بقاء الحرف بلونه الأصليّ
            مقروءاً — لا تلوين الحرف وحده (كان خفيّاً). المشغَّلة أقوى قليلاً من المضغوطة. */
-        .mushaf-svg-page svg .mushaf-band rect { fill: var(--accent); }
-        .mushaf-svg-page svg .mushaf-band-tap rect { opacity: 0.2; }
-        .mushaf-svg-page svg .mushaf-band-play rect { opacity: 0.28; }
+        .mushaf-svg-page svg .mushaf-band { fill: var(--accent); }
+        .mushaf-svg-page svg .mushaf-band-tap { opacity: 0.2; }
+        .mushaf-svg-page svg .mushaf-band-play { opacity: 0.28; }
       `}</style>
 
       {/* ===== شريط التطبيق — يُطوى في الوضع الغامر ===== */}
