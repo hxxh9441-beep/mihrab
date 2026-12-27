@@ -39,18 +39,28 @@ function assetUrlsFromHtml(html) {
   return [...urls];
 }
 
-/** يخزّن index.html وملفّاته، ويحذف ملفّات /assets/ القديمة التي لم يعد يُشار إليها. */
+/** التخزين اختياريّ: امتلاء المساحة لا يُفشل عرض ملفٍّ وصل فعلاً من الشبكة. */
+async function tryPut(cache, key, res) {
+  try {
+    await cache.put(key, res);
+  } catch {
+    /* لا مساحة */
+  }
+}
+
+/** يخزّن ملفّات النسخة ثمّ index.html (بهذا الترتيب: انقطاعٌ في المنتصف يُبقي النسخة السابقة تعمل)، ويحذف ملفّات /assets/ القديمة التي لم يعد يُشار إليها. */
 async function cacheShell(html) {
   const cache = await caches.open(SHELL_CACHE);
   const assets = assetUrlsFromHtml(html);
-  await cache.put(INDEX_URL, new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }));
   await Promise.all(
     assets.map(async (url) => {
       if (await cache.match(url)) return;
       const res = await fetch(url);
-      if (res.ok) await cache.put(url, res);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      await cache.put(url, res);
     })
   );
+  await cache.put(INDEX_URL, new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }));
   const keep = new Set(assets);
   for (const req of await cache.keys()) {
     const path = new URL(req.url).pathname;
@@ -112,7 +122,7 @@ async function cacheFirst(request, cacheName, fetchOptions) {
   const cached = await cache.match(request.url);
   if (cached) return cached;
   const res = await fetch(fetchOptions ? request.url : request, fetchOptions);
-  if (res.ok && res.status === 200) await cache.put(request.url, res.clone());
+  if (res.ok && res.status === 200) await tryPut(cache, request.url, res.clone());
   return res;
 }
 

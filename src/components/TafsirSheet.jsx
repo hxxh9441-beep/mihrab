@@ -5,7 +5,7 @@ import React, { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, Info } from 'lucide-react';
 import Sheet from './Sheet';
 import { loadTafsir } from '../data/tafsir';
-import { mushafData, pageOfAyah, surahNameByNumber, toArabicDigits } from '../data/mushafData';
+import { loadMushaf, mushafData, pageOfAyah, surahNameByNumber, toArabicDigits } from '../data/mushafData';
 
 /** نصّ الآية العثمانيّ من بيانات المصحف المحمَّلة (أو null). */
 function ayahText(surah, ayah) {
@@ -19,6 +19,17 @@ export default function TafsirSheet({ surah, ayah: startAyah, onClose }) {
   const [ayah, setAyah] = useState(Number(startAyah));
   const [state, setState] = useState({ status: 'loading', data: null });
   const [showIntro, setShowIntro] = useState(false);
+  // نصّ الآية واسم السورة من بيانات المصحف — قد لا تكون محمَّلةً بعد إن فُتح التفسير من شاشة المراجعة.
+  const [, setMushafReady] = useState(() => !!mushafData());
+  useEffect(() => {
+    let alive = true;
+    loadMushaf()
+      .then(() => alive && setMushafReady(true))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -43,12 +54,12 @@ export default function TafsirSheet({ surah, ayah: startAyah, onClose }) {
         <div className="mb-3 flex items-center justify-between gap-2">
           <button
             type="button"
-            aria-label="الآية التالية"
+            aria-label="الآية السابقة"
             className={navBtn}
-            disabled={!total || ayah >= total}
-            onClick={() => setAyah((a) => a + 1)}
+            disabled={ayah <= 1}
+            onClick={() => setAyah((a) => a - 1)}
           >
-            <ChevronLeft className="h-5 w-5" strokeWidth={2.2} />
+            <ChevronRight className="h-5 w-5" strokeWidth={2.2} />
           </button>
           <div className="text-center">
             <p className="text-[15px] font-bold">{surahNameByNumber(s) ?? `سورة ${toArabicDigits(s)}`}</p>
@@ -59,12 +70,12 @@ export default function TafsirSheet({ surah, ayah: startAyah, onClose }) {
           </div>
           <button
             type="button"
-            aria-label="الآية السابقة"
+            aria-label="الآية التالية"
             className={navBtn}
-            disabled={ayah <= 1}
-            onClick={() => setAyah((a) => a - 1)}
+            disabled={!total || ayah >= total}
+            onClick={() => setAyah((a) => a + 1)}
           >
-            <ChevronRight className="h-5 w-5" strokeWidth={2.2} />
+            <ChevronLeft className="h-5 w-5" strokeWidth={2.2} />
           </button>
         </div>
 

@@ -19,7 +19,7 @@ import {
 } from '../data/mushafData';
 import TafsirSheet from './TafsirSheet';
 import { cachedPageSvg, fetchPageSvg, cropSvgViewBox, ayahSelector, findWordAtPoint, paintAyahBand, clearAyahBand } from '../data/mushafSvg';
-import { AYAH_RECITERS, DEFAULT_RECITER_ID, resolveAyahReciterId } from '../data/reciters';
+import { RECITERS, DEFAULT_RECITER_ID, resolveReciterId } from '../data/reciters';
 import NowPlayingBar from './NowPlayingBar';
 import AYAH_PAGE_INDEX from '../data/ayah-page-index.json';
 export {
@@ -453,11 +453,10 @@ export function SurahBand({ name, rowPx, titleCap = SURAH_TITLE_SIZE_PX }) {
  * المجاورتين (السابقة والتالية) لتنقّلٍ سلسٍ، ويتراجع صامتاً لو تعذّر الجلب.
  */
 /** القارئ المحفوظ من الصفحة الرئيسيّة (نفس المفتاح الذي يستخدمه App.jsx). لو كان قارئاً
- *  بلا ملفّات آياتٍ مفردةٍ (خالد المهنا) أو غير معروفٍ، يُستعمل الافتراضيّ هنا فقط — دون
- *  تغيير اختيار الصفحة الرئيسيّة المحفوظ. */
+ *  غير معروفٍ (أو أُزيل من القائمة) يُستعمل الافتراضيّ. */
 function savedReciterId() {
   try {
-    return resolveAyahReciterId(localStorage.getItem('mihrab_reciter'));
+    return resolveReciterId(localStorage.getItem('mihrab_reciter'));
   } catch {
     return DEFAULT_RECITER_ID;
   }
@@ -689,7 +688,7 @@ function MushafSvgPage({ pageNum, onFailed, nowPlayingKey, onPlay, onPlaySurah, 
 // القارئ
 // ============================================================================
 
-export default function MushafPage({ onClose, audioEnabled = true }) {
+export default function MushafPage({ onClose, audioEnabled = true, onReciterChange }) {
   const [data, setData] = useState(null);
   const [loadErr, setLoadErr] = useState(null);
   const [pageNum, setPageNum] = useState(() => {
@@ -753,6 +752,19 @@ export default function MushafPage({ onClose, audioEnabled = true }) {
     audioRef.current?.pause();
     setNowPlaying(null);
     setIsPaused(false);
+    setAudioMsg(null);
+  }, []);
+
+  /** يشغّل العنصر، ويعيد تحميله أوّلاً إن سبقه خطأ شبكة (play() وحده لا يكفي بعده). */
+  const startAudio = useCallback((audio) => {
+    setAudioMsg(null);
+    if (audio.error) audio.load();
+    audio.play().catch((e) => {
+      if (e?.name === 'AbortError') return; // استُبدل بتشغيلٍ أحدث
+      setIsPaused(true);
+      setAudioMsg('تعذّر تشغيل الصوت — تأكد من الاتصال بالإنترنت ثمّ اضغط تشغيل للمتابعة من نفس الآية');
+    });
+    setIsPaused(false);
   }, []);
 
   const playAyahAt = useCallback((surah, ayah, keepSurahMode = false, force = false) => {
@@ -769,15 +781,18 @@ export default function MushafPage({ onClose, audioEnabled = true }) {
     if (!audioRef.current) {
       const a = new Audio();
       a.onerror = () => {
-        surahModeRef.current = null;
-        setNowPlaying(null);
-        setIsPaused(false);
-        setAudioMsg(`تعذّر تشغيل الصوت (رمز الخطأ ${a.error?.code ?? '؟'}) — تأكد من الاتصال بالإنترنت`);
+        // يبقى المشغّل واقفاً عند آيته (ووضع السورة كما هو) ليُستأنف منها بعد عودة الشبكة.
+        setIsPaused(true);
+        setAudioMsg('تعذّر تشغيل الصوت — تأكد من الاتصال بالإنترنت ثمّ اضغط تشغيل للمتابعة من نفس الآية');
       };
+      // النظام قد يوقف الصوت من خارج التطبيق (مكالمة، سمّاعة، شاشة القفل) — الزرّ يتبع الحالة الفعليّة.
+      a.onpause = () => {
+        if (a.paused && !a.ended) setIsPaused(true);
+      };
+      a.onplaying = () => setIsPaused(false);
       audioRef.current = a;
     }
     const audio = audioRef.current;
-    setAudioMsg(null);
     audio.pause();
     audio.src = ayahAudioUrl(surah, ayah, reciterId);
     audio.onended = () => {
@@ -795,15 +810,9 @@ export default function MushafPage({ onClose, audioEnabled = true }) {
       setNowPlaying(null);
       setIsPaused(false);
     };
-    audio.play().catch((e) => {
-      if (e?.name === 'AbortError') return; // استُبدل بتشغيلٍ أحدث
-      surahModeRef.current = null;
-      setNowPlaying(null);
-      setAudioMsg(`تعذّر تشغيل الصوت (${e?.name || 'خطأ'}) — تأكد من الاتصال بالإنترنت`);
-    });
+    startAudio(audio);
     setNowPlaying({ surah: Number(surah), ayah: Number(ayah) });
-    setIsPaused(false);
-  }, [nowPlaying, isPaused, reciterId]);
+  }, [nowPlaying, isPaused, reciterId, startAudio]);
 
   // يبدأ آيةً ضمن وضع السورة، ويقلب الصفحة إن وقعت الآية على صفحةٍ أخرى.
   const startSurahAyah = useCallback((surah, ayah, force = false) => {
@@ -830,13 +839,12 @@ export default function MushafPage({ onClose, audioEnabled = true }) {
   const togglePlayerPlayPause = useCallback(() => {
     if (!audioRef.current || !nowPlaying) return;
     if (isPaused) {
-      audioRef.current.play().catch(() => {});
-      setIsPaused(false);
+      startAudio(audioRef.current);
     } else {
       audioRef.current.pause();
       setIsPaused(true);
     }
-  }, [nowPlaying, isPaused]);
+  }, [nowPlaying, isPaused, startAudio]);
 
   const stepPlayerAyah = useCallback((direction) => {
     if (!nowPlaying) return;
@@ -863,14 +871,22 @@ export default function MushafPage({ onClose, audioEnabled = true }) {
     setRepeatOne(repeatOneRef.current);
   }, []);
 
+  // تبديل القارئ أثناء التلاوة: يُكمل الجديد من نفس الآية، ويبقى الموقوف موقوفاً.
   const pickReciter = useCallback((id) => {
+    if (id === reciterId) return;
     setReciterId(id);
+    onReciterChange?.(id);
+    if (nowPlaying && audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.src = ayahAudioUrl(nowPlaying.surah, nowPlaying.ayah, id);
+      if (!isPaused) startAudio(audioRef.current);
+    }
     try {
       localStorage.setItem('mihrab_reciter', id);
     } catch {
       /* لا شيء */
     }
-  }, []);
+  }, [reciterId, nowPlaying, isPaused, startAudio, onReciterChange]);
 
   // إيقاف الصوت عند إغلاق المصحف أو تغيير الصفحة (لا يبقى صوتٌ لصفحةٍ غير معروضة).
   useEffect(() => {
@@ -1106,7 +1122,8 @@ export default function MushafPage({ onClose, audioEnabled = true }) {
     <div
       dir="rtl"
       className="mushaf-page fixed inset-0 z-50 flex flex-col overflow-hidden bg-[var(--bg-main)] text-[var(--text-quran)]"
-      style={{ height: '100dvh' }}
+      // المشغّل العائم يأخذ مساحته أسفل الصفحة فلا يغطّي آخر الآيات ولا سهمَي التقليب.
+      style={{ height: '100dvh', paddingBottom: nowPlaying ? 'calc(64px + max(12px, env(safe-area-inset-bottom)))' : undefined }}
     >
       {/* .quran-fixed-text يفرض ١.٥rem بـ!important — نرفع الخصوصيّة هنا ليتبع الخطُّ مقاسَ
           السطر المحسوب (صفحةٌ بـ١٥ سطراً تملأ الشاشة)، مع بقاء عائلة الخطّ نفسها. */}
@@ -1170,7 +1187,7 @@ export default function MushafPage({ onClose, audioEnabled = true }) {
           </div>
 
           <div className="min-w-0 flex-1 text-center">
-            <p className="truncate text-sm font-extrabold leading-tight">📖 المصحف الكامل</p>
+            <p className="truncate text-sm font-extrabold leading-tight max-[339px]:text-[13px]">📖 المصحف الكامل</p>
             <p className="text-[11px] font-bold leading-tight opacity-65">
               صفحة {toArabicDigits(pageNum)} من {toArabicDigits(TOTAL_PAGES)}
             </p>
@@ -1523,11 +1540,11 @@ export default function MushafPage({ onClose, audioEnabled = true }) {
         visible={!!nowPlaying}
         title={
           nowPlaying
-            ? `سورة ${displayName(surahNameByNumber(nowPlaying.surah))} · آية ${toArabicDigits(nowPlaying.ayah)}`
+            ? `${displayName(surahNameByNumber(nowPlaying.surah))} · آية ${toArabicDigits(nowPlaying.ayah)}`
             : ''
         }
-        reciterName={AYAH_RECITERS.find((r) => r.id === reciterId)?.name ?? ''}
-        reciters={AYAH_RECITERS}
+        reciterName={RECITERS.find((r) => r.id === reciterId)?.name ?? ''}
+        reciters={RECITERS}
         currentReciterId={reciterId}
         onPickReciter={pickReciter}
         isPlaying={!!nowPlaying && !isPaused}

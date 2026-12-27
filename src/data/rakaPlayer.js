@@ -15,13 +15,16 @@ const SILENCE_THRESHOLD = 0.01; // سعةٌ تحتها = صمت
 const LEAD_MARGIN = 0.01;
 const TAIL_MARGIN = 0.03;
 const TICK_MS = 80;
+const RETRY_MS = 1500; // مهلة إعادة محاولة الآية القادمة أثناء انقطاع الشبكة
 
 // ملفٌّ صامتٌ قصيرٌ يُدار بالتوازي: يجعل iOS يعامل الصفحة كتشغيل وسائط (لا يكتمها مفتاح
 // الرنين) ويُبقي الجلسة نشطةً مع قفل الشاشة. WAV أحاديّ ٨ كيلوهرتز، ٠٫١ ث.
 const SILENT_WAV =
   'data:audio/wav;base64,UklGRkQDAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YSADAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==';
 
-export function createRakaPlayer({ onAyah, onEnd, onError }) {
+// onStall(idx): تعذّر جلب الآية idx ولم يبقَ صوتٌ يُسمع — المشغّل موقوفٌ عندها، وresume() يعيد المحاولة.
+// onInterrupted: أوقف النظام الصوت (مكالمة/قفل شاشة) وتعذّر استئنافه تلقائياً — resume() يستأنف.
+export function createRakaPlayer({ onAyah, onEnd, onStall, onInterrupted }) {
   let ctx = null;
   let silent = null;
   let session = 0;
@@ -35,11 +38,30 @@ export function createRakaPlayer({ onAyah, onEnd, onError }) {
   let reported = -1;
   let finished = false;
   let nextIdx = 0;
+  let retryAt = 0;
 
   const getCtx = () => {
-    if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+    if (!ctx) {
+      ctx = new (window.AudioContext || window.webkitAudioContext)();
+      ctx.addEventListener('statechange', recover);
+      document.addEventListener('visibilitychange', recover);
+    }
     return ctx;
   };
+
+  /** النظام قد يعلّق ساعة الصوت (مكالمة، قفل الشاشة) ونحن «نُشغّل»: نستأنف عند العودة، وإلّا نُعلن الإيقاف. */
+  function recover() {
+    const stuck = () => timer && !paused && ctx.state !== 'running' && document.visibilityState === 'visible';
+    if (!stuck()) return;
+    const mine = session;
+    ctx.resume().catch(() => {});
+    startSilentKeepAlive();
+    setTimeout(() => {
+      if (mine !== session || !stuck()) return;
+      pause();
+      onInterrupted?.();
+    }, 1000);
+  }
 
   const trim = (buf) => {
     const ch = buf.getChannelData(0);
@@ -105,6 +127,8 @@ export function createRakaPlayer({ onAyah, onEnd, onError }) {
     try {
       const { buf, offset, length } = await load(urls[idx]);
       if (mine !== session) return;
+      // تغيّر المطلوب أثناء التحميل (بُدِّل «التكرار») أو أُوقف مؤقّتاً — الدورة القادمة تجدول الصحيح.
+      if (idx !== nextIdx || paused) return;
       const c = getCtx();
       const last = entries[entries.length - 1];
       const startAt = Math.max(c.currentTime + 0.02, last ? last.end : 0);
@@ -116,7 +140,15 @@ export function createRakaPlayer({ onAyah, onEnd, onError }) {
       nextIdx = repeat ? idx : idx + 1;
       prefetchAndEvict(idx);
     } catch (e) {
-      if (mine === session) onError?.(e);
+      if (mine !== session || paused) return;
+      const c = getCtx();
+      if (entries.some((x) => x.end > c.currentTime)) {
+        // الآية الجارية ما زالت تُسمع: لا نقطعها، ونعيد المحاولة ريثما تنتهي.
+        retryAt = performance.now() + RETRY_MS;
+        return;
+      }
+      pause();
+      onStall?.(idx, e);
     } finally {
       if (mine === session) loading = false;
     }
@@ -132,7 +164,7 @@ export function createRakaPlayer({ onAyah, onEnd, onError }) {
     }
     entries = entries.filter((e) => e.end > now - 0.1);
     const pending = entries.some((e) => e.start > now);
-    if (!pending && !loading && !finished && !paused) scheduleNext();
+    if (!pending && !loading && !finished && !paused && performance.now() >= retryAt) scheduleNext();
     if (finished && !entries.some((e) => e.end > now)) {
       stop();
       onEnd?.();
@@ -152,6 +184,12 @@ export function createRakaPlayer({ onAyah, onEnd, onError }) {
     }
   }
 
+  function pause() {
+    paused = true;
+    if (ctx) ctx.suspend().catch(() => {});
+    if (silent) silent.pause();
+  }
+
   function stop() {
     session++;
     entries.forEach((e) => {
@@ -165,35 +203,38 @@ export function createRakaPlayer({ onAyah, onEnd, onError }) {
     cache = new Map();
     loading = false;
     paused = false;
+    retryAt = 0;
     if (timer) clearInterval(timer);
     timer = null;
     if (silent) silent.pause();
     if (ctx && ctx.state === 'running') ctx.suspend().catch(() => {});
   }
 
-  function play(newUrls, startIdx = 0) {
+  /** startPaused: يُجهَّز عند الآية دون تشغيل (تبديل القارئ والمشغّل موقوف) — وresume() يبدأ. */
+  function play(newUrls, startIdx = 0, startPaused = false) {
     stop();
     urls = newUrls;
     nextIdx = startIdx;
     finished = false;
     reported = -1;
     const c = getCtx();
+    timer = setInterval(tick, TICK_MS);
+    if (startPaused) {
+      pause();
+      return;
+    }
     c.resume().catch(() => {});
     startSilentKeepAlive();
-    timer = setInterval(tick, TICK_MS);
     tick();
   }
 
   return {
     play,
     stop,
-    pause() {
-      paused = true;
-      if (ctx) ctx.suspend().catch(() => {});
-      if (silent) silent.pause();
-    },
+    pause,
     resume() {
       paused = false;
+      retryAt = 0;
       if (ctx) ctx.resume().catch(() => {});
       startSilentKeepAlive();
     },
@@ -214,6 +255,7 @@ export function createRakaPlayer({ onAyah, onEnd, onError }) {
       loading = false;
       session++; // يُبطل أيّ تحميلٍ جارٍ للآية السابقة
       paused = false;
+      retryAt = 0;
       if (ctx) ctx.resume().catch(() => {});
       startSilentKeepAlive();
       if (!timer) timer = setInterval(tick, TICK_MS);

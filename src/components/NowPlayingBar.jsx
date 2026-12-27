@@ -3,7 +3,9 @@
 // تقديم/تأخير بالآية، تشغيل/إيقاف، تكرار، واسم القارئ (نقرةٌ تفتح قائمة تبديله).
 // inline: يندمج داخل لوحةٍ أخرى (شاشة المراجعة) بدل أن يطفو فوق الشاشة (المصحف الكامل).
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, Pause, Play, Repeat, SkipBack, SkipForward, X } from 'lucide-react';
+import Sheet from './Sheet';
 
 export default function NowPlayingBar({
   visible,
@@ -27,23 +29,23 @@ export default function NowPlayingBar({
   const [pickerOpen, setPickerOpen] = useState(false);
   if (!visible) return null;
 
-  // inline = صفٌّ مضغوطٌ بارتفاع صفّ أزرار شاشة المراجعة (٥٢px) يحلّ محلّه أثناء التشغيل،
-  // فلا يغطّي المصحف ولا يغيّر مساحته. غير inline = لوحةٌ عائمةٌ (المصحف الكامل).
-  const ghostBtn = `flex ${
-    inline ? 'h-8 w-8' : 'h-9 w-9'
-  } shrink-0 items-center justify-center rounded-full text-[var(--accent)] transition active:scale-[0.9] disabled:opacity-30`;
-  const iconBtn = inline ? 'h-8 w-8' : 'h-9 w-9';
+  // inline = صفٌّ كاملٌ مستقلٌّ داخل لوحة شاشة المراجعة (ضمن تدفّق الصفحة فلا يغطّي المصحف).
+  // غير inline = لوحةٌ عائمةٌ (المصحف الكامل). على الشاشات الضيّقة تُختصر الفراغات لا الأزرار،
+  // حتى يبقى لاسم السورة والقارئ متّسعٌ.
+  // الترتيب RTL (السابق يميناً والتالي يساراً) وأيقونات lucide مرسومةٌ لـLTR فتُعكس لتشير إلى الخارج.
+  const btnSize = inline ? 'h-8 w-8 min-[360px]:h-9 min-[360px]:w-9' : 'h-9 w-9';
+  const ghostBtn = `flex ${btnSize} shrink-0 items-center justify-center rounded-full text-[var(--accent)] transition active:scale-[0.9] disabled:opacity-30`;
 
   const panel = (
     <div
       className={`pointer-events-auto flex w-full items-center ${
         inline
-          ? 'rise-in h-[52px] min-w-0 flex-1 gap-0.5 rounded-2xl bg-[var(--fill)] px-1.5'
-          : 'glass-strong max-w-lg gap-1.5 rounded-[24px] px-2.5 py-2 shadow-[0_14px_40px_-12px_rgba(40,20,5,0.4)]'
+          ? 'rise-in h-[52px] min-w-0 rounded-2xl bg-[var(--fill)] px-1 min-[380px]:gap-0.5 min-[380px]:px-1.5'
+          : 'glass-strong max-w-lg rounded-[24px] px-1 py-2 min-[390px]:gap-1.5 min-[390px]:px-2.5 shadow-[0_14px_40px_-12px_rgba(40,20,5,0.4)]'
       }`}
     >
       <button type="button" onClick={onPrev} disabled={!canPrev} aria-label="الآية السابقة" className={ghostBtn}>
-        <SkipBack className="h-[17px] w-[17px]" strokeWidth={1.9} fill="currentColor" />
+        <SkipBack className="h-[17px] w-[17px] -scale-x-100" strokeWidth={1.9} fill="currentColor" />
       </button>
 
       <button
@@ -60,50 +62,23 @@ export default function NowPlayingBar({
       </button>
 
       <button type="button" onClick={onNext} disabled={!canNext} aria-label="الآية التالية" className={ghostBtn}>
-        <SkipForward className="h-[17px] w-[17px]" strokeWidth={1.9} fill="currentColor" />
+        <SkipForward className="h-[17px] w-[17px] -scale-x-100" strokeWidth={1.9} fill="currentColor" />
       </button>
 
-      <div className="relative mx-1 min-w-0 flex-1">
+      <div className="mx-0.5 min-w-0 flex-1 self-stretch min-[380px]:mx-1">
         <button
           type="button"
-          onClick={() => setPickerOpen((v) => !v)}
+          onClick={() => setPickerOpen(true)}
+          aria-haspopup="dialog"
           aria-expanded={pickerOpen}
-          className="flex w-full min-w-0 flex-col items-start text-right"
+          className="flex h-full w-full min-w-0 flex-col items-start justify-center text-right"
         >
-          <span className="w-full truncate text-[13px] font-bold leading-tight">{title}</span>
-          <span className="w-full truncate text-[11px] font-semibold leading-tight text-[var(--accent)]">
+          <span className="w-full truncate text-[13px] font-bold leading-tight max-[359px]:text-[11.5px]">{title}</span>
+          <span className="w-full truncate text-[11px] font-semibold leading-tight text-[var(--accent)] max-[339px]:text-[10.5px]">
             {reciterName} {subtitle ? `· ${subtitle}` : ''}
           </span>
         </button>
 
-        {pickerOpen && (
-          <>
-            <button
-              type="button"
-              aria-label="إغلاق قائمة القرّاء"
-              className="fixed inset-0 z-10 cursor-default"
-              onClick={() => setPickerOpen(false)}
-            />
-            <div className="dialog-panel glass-strong absolute bottom-full right-0 z-20 mb-2 max-h-64 w-60 overflow-y-auto rounded-2xl p-1.5 shadow-[0_16px_40px_-10px_rgba(0,0,0,0.4)]">
-              {reciters.map((r) => (
-                <button
-                  key={r.id}
-                  type="button"
-                  onClick={() => {
-                    onPickReciter(r.id);
-                    setPickerOpen(false);
-                  }}
-                  className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-right text-[13.5px] font-semibold transition active:bg-[var(--fill)]"
-                >
-                  <span>{r.name}</span>
-                  {r.id === currentReciterId && (
-                    <Check className="h-4 w-4 shrink-0 text-[var(--accent)]" strokeWidth={2.6} />
-                  )}
-                </button>
-              ))}
-            </div>
-          </>
-        )}
       </div>
 
       <button
@@ -111,7 +86,7 @@ export default function NowPlayingBar({
         onClick={onToggleRepeat}
         aria-label="تكرار الآية"
         aria-pressed={repeatOne}
-        className={`flex ${iconBtn} shrink-0 items-center justify-center rounded-full transition active:scale-[0.9] ${
+        className={`flex ${btnSize} shrink-0 items-center justify-center rounded-full transition active:scale-[0.9] ${
           repeatOne ? 'bg-[var(--fill-strong)] text-[var(--accent)]' : 'label2'
         }`}
       >
@@ -122,20 +97,57 @@ export default function NowPlayingBar({
         type="button"
         onClick={onClose}
         aria-label="إغلاق المشغّل"
-        className={`label2 flex ${iconBtn} shrink-0 items-center justify-center rounded-full transition active:scale-[0.9]`}
+        className={`label2 flex ${btnSize} shrink-0 items-center justify-center rounded-full transition active:scale-[0.9]`}
       >
         <X className="h-4 w-4" strokeWidth={2} />
       </button>
     </div>
   );
 
-  if (inline) return panel;
+  // في body مباشرةً: اللوحة الزجاجيّة (backdrop-filter) تحبس العناصر fixed داخلها، فكانت القائمة تُقصّ
+  // عند حافّة الشاشة ولا تُغلقها اللمسة خارجها.
+  const picker =
+    pickerOpen &&
+    createPortal(
+      <Sheet title="اختيار القارئ" onClose={() => setPickerOpen(false)}>
+        <div className="card mb-2 overflow-hidden">
+          {reciters.map((r, i) => (
+            <React.Fragment key={r.id}>
+              {i > 0 && <div className="hairline" />}
+              <button
+                type="button"
+                onClick={() => {
+                  onPickReciter(r.id);
+                  setPickerOpen(false);
+                }}
+                className="pressable flex min-h-[50px] w-full items-center justify-between gap-3 px-4 py-2 text-right text-[16px] font-semibold"
+              >
+                <span>{r.name}</span>
+                {r.id === currentReciterId && (
+                  <Check className="h-5 w-5 shrink-0 text-[var(--accent)]" strokeWidth={2.4} />
+                )}
+              </button>
+            </React.Fragment>
+          ))}
+        </div>
+      </Sheet>,
+      document.body,
+    );
+
+  if (inline)
+    return (
+      <>
+        {panel}
+        {picker}
+      </>
+    );
 
   return (
     <div
       className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-2 pb-[max(12px,env(safe-area-inset-bottom))]"
     >
       {panel}
+      {picker}
     </div>
   );
 }

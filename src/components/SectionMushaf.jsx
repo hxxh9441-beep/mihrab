@@ -36,19 +36,28 @@ function pageIndexForAyah(surah, ayah, pages) {
 
 function SvgPage({ pageNum, focus, onAyahTap, playingAyah }) {
   const [svg, setSvg] = useState(() => cachedPageSvg(pageNum));
+  const [failed, setFailed] = useState(false);
   const hostRef = useRef(null);
 
   useEffect(() => {
     let alive = true;
-    if (!svg) {
+    if (!svg && !failed) {
       fetchPageSvg(pageNum)
         .then((t) => alive && setSvg(t))
-        .catch(() => {});
+        .catch(() => alive && setFailed(true));
     }
     return () => {
       alive = false;
     };
-  }, [pageNum, svg]);
+  }, [pageNum, svg, failed]);
+
+  // عودة الاتصال تعيد المحاولة تلقائياً.
+  useEffect(() => {
+    if (!failed) return undefined;
+    const retry = () => setFailed(false);
+    window.addEventListener('online', retry);
+    return () => window.removeEventListener('online', retry);
+  }, [failed]);
 
   /**
    * ملاءمة الصفحة للصندوق المتاح: العرض ١٠٠٪ يحكم على الجوال، لكن على الشاشات
@@ -93,10 +102,13 @@ function SvgPage({ pageNum, focus, onAyahTap, playingAyah }) {
   }, [svg, focus, playingAyah]);
 
   useEffect(() => {
-    const onResize = () => fitToBox();
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, []);
+    // نراقب الصندوق نفسه لا النافذة: ظهور صفّ المشغّل يقلّص المساحة دون تغيّر حجم الشاشة.
+    const box = hostRef.current?.parentElement;
+    if (!box) return undefined;
+    const ro = new ResizeObserver(fitToBox);
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, [svg]);
 
   const handleClick = (e) => {
     const wordEl =
@@ -109,6 +121,17 @@ function SvgPage({ pageNum, focus, onAyahTap, playingAyah }) {
     if (a < focus.startAyah || a > focus.endAyah) return;
     onAyahTap?.(a);
   };
+
+  if (!svg && failed) {
+    return (
+      <div className="flex h-full w-full flex-col items-center justify-center gap-3 px-6 text-center">
+        <p className="text-[14px] font-semibold">تعذّر تحميل الصفحة — تأكّد من الاتصال بالإنترنت</p>
+        <button type="button" onClick={() => setFailed(false)} className="btn-tinted">
+          إعادة المحاولة
+        </button>
+      </div>
+    );
+  }
 
   if (!svg) {
     return (
@@ -261,38 +284,34 @@ export default function SectionMushaf({ surah, startAyah, endAyah, onAyahTap, pl
         </div>
       </div>
 
-      {multiPage && (
-        <div className="flex shrink-0 items-center justify-center gap-1.5 py-1.5">
-          <div className="flex items-center gap-1.5 rounded-full bg-[var(--bg-main)] px-2.5 py-1">
-            {pages.map((p, i) => (
-              <button
-                key={p}
-                type="button"
-                onClick={() => setIndex(i)}
-                aria-label={`الانتقال إلى صفحة ${toArabicDigits(p)}`}
-                aria-current={i === index}
-                className="flex items-center justify-center p-0.5"
-              >
-                <span
-                  className="rounded-full transition-all duration-200"
-                  style={{
-                    width: i === index ? 14 : 6,
-                    height: 6,
-                    backgroundColor:
-                      i === index
-                        ? 'var(--accent)'
-                        : 'color-mix(in srgb, var(--text-quran) 30%, transparent)',
-                  }}
-                />
-              </button>
-            ))}
-            {/* رقم الصفحة الفعليّ من ترقيم المصحف الشريف (لا "صفحة ١ من ٢") */}
-            <span className="mr-0.5 text-[10px] font-semibold tabular-nums opacity-60">
-              {toArabicDigits(pages[index])}
-            </span>
-          </div>
-        </div>
-      )}
+      {/* خانةٌ محجوزةٌ دائماً (١٨px) حتى يتطابق حجم الصفحة سواءٌ كان المقطع في وجهٍ أو أكثر.
+          الرقم من ترقيم المصحف الشريف (لا "صفحة ١ من ٢")، والنقاط عند تعدّد الأوجه فقط. */}
+      <div className="flex h-[18px] shrink-0 items-center justify-center gap-1.5">
+        {multiPage &&
+          pages.map((p, i) => (
+            <button
+              key={p}
+              type="button"
+              onClick={() => setIndex(i)}
+              aria-label={`الانتقال إلى صفحة ${toArabicDigits(p)}`}
+              aria-current={i === index}
+              className="flex h-full items-center justify-center px-0.5"
+            >
+              <span
+                className="rounded-full transition-all duration-200"
+                style={{
+                  width: i === index ? 14 : 6,
+                  height: 6,
+                  backgroundColor:
+                    i === index ? 'var(--accent)' : 'color-mix(in srgb, var(--text-quran) 30%, transparent)',
+                }}
+              />
+            </button>
+          ))}
+        <span className="text-[10px] font-semibold leading-none tabular-nums opacity-60">
+          {toArabicDigits(pages[index] ?? pages[0])}
+        </span>
+      </div>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react';
 import {
   BookOpen,
   History,
@@ -57,6 +57,8 @@ const SURAHS_META = SURAHS_META_FULL;
 
 // القراء المعتمدون — مصدرٌ مشتركٌ في src/data/reciters.js (يستعمله أيضاً المصحف الكامل).
 import { RECITERS, DEFAULT_RECITER_ID, resolveReciterId } from './data/reciters';
+
+const IDLE_PLAYBACK = { isPlaying: false, raka: null, surah: null, ayah: null, repeatOne: false, mode: null };
 
 // تحويل الأرقام إلى أرقام عربية مشرقية لآيات المصحف
 const toArabicDigits = (num) => {
@@ -200,11 +202,17 @@ const readAllFromDB = async () => {
   });
 };
 
+// علامةٌ تُرفع قبل الكتابة في IndexedDB وتُزال بعد اكتمالها: بقاؤها يعني أنّ نسخة localStorage هي الأحدث
+// (أُغلق التطبيق أثناء الحفظ أو فشلت الكتابة)، فلا تُستبدل عند الفتح بنسخة IndexedDB الأقدم.
+const PENDING_KEY = "mihrab_db_pending";
+
 /** يحفظ الحالة كاملةً في المخزنَين (localStorage احتياطٌ إن تعذّرت IndexedDB). */
 const persistAll = async (sections, history) => {
+  const token = `${Date.now()}-${Math.random()}`;
   try {
     localStorage.setItem("mihrab_sections", JSON.stringify(sections));
     localStorage.setItem("mihrab_history", JSON.stringify(history));
+    localStorage.setItem(PENDING_KEY, token);
   } catch {}
   try {
     const db = await openMihrabDB();
@@ -215,6 +223,12 @@ const persistAll = async (sections, history) => {
     hStore.clear();
     sections.forEach((item) => sStore.put(item));
     history.forEach((item) => hStore.put(item));
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = resolve;
+      tx.onerror = tx.onabort = () => reject(tx.error);
+    });
+    // حفظٌ أحدث قد يكون جارياً — لا تُزال إلّا علامتنا.
+    if (localStorage.getItem(PENDING_KEY) === token) localStorage.removeItem(PENDING_KEY);
   } catch {}
 };
 
@@ -235,7 +249,13 @@ function loadUiState() {
 
 export default function App() {
   // الثيم النهاري والليلي
-  const [darkMode, setDarkMode] = useState(false);
+  const [darkMode, setDarkMode] = useState(() => {
+    try {
+      return localStorage.getItem("mihrab_theme") === "dark";
+    } catch {
+      return false;
+    }
+  });
 
   // التنقل بين الشاشات: 'home' | 'review' | 'history' | 'settings' — تُستعاد آخر شاشةٍ
   // مفتوحةٍ من localStorage (بدل الرجوع للرئيسية دائماً عند تحديث الصفحة).
@@ -259,14 +279,8 @@ export default function App() {
 
   // إعدادات الصوت والقارئ
   const [reciter, setReciter] = useState(DEFAULT_RECITER_ID);
-  const [playingState, setPlayingState] = useState({
-    isPlaying: false,
-    raka: null, // 1 | 2
-    surah: null,
-    ayah: null,
-    repeatOne: false,
-    mode: null // 'single' | 'raka'
-  });
+  // raka: 1 | 2 — mode: 'single' | 'raka'
+  const [playingState, setPlayingState] = useState(IDLE_PLAYBACK);
   const audioRef = useRef(null);
 
   // إظهار أزرار التلاوة الصوتيّة (يمكن إخفاؤها من الإعدادات لمن لا يستعملها).
@@ -322,12 +336,13 @@ export default function App() {
     clearTimeout(toastLeaveTimerRef.current);
     clearTimeout(toastRemoveTimerRef.current);
     setToast({ message, type, leaving: false });
+    const readMs = Math.max(1500, message.length * 70); // الرسالة الطويلة تبقى حتى تُقرأ
     toastLeaveTimerRef.current = setTimeout(() => {
       setToast((prev) => (prev?.message === message ? { ...prev, leaving: true } : prev));
-    }, 1500);
+    }, readMs);
     toastRemoveTimerRef.current = setTimeout(() => {
       setToast((prev) => (prev?.message === message ? null : prev));
-    }, 1750);
+    }, readMs + 250);
   }, []);
 
   // ==========================================
@@ -409,16 +424,16 @@ export default function App() {
     let mounted = true;
     const loadData = async () => {
       try {
-        const savedTheme = localStorage.getItem("mihrab_theme");
-        if (savedTheme === "dark") setDarkMode(true);
         const savedReciter = localStorage.getItem("mihrab_reciter");
         setReciter(resolveReciterId(savedReciter));
       } catch {}
 
       // الأولويّة: IndexedDB ← نسخة localStorage ← أمثلةٌ تجريبيّةٌ (أوّل تشغيلٍ فقط).
-            let lsSections = null;
+      let lsSections = null;
       let lsHistory = null;
+      let lsNewer = false;
       try {
+        lsNewer = localStorage.getItem(PENDING_KEY) !== null;
         lsSections = parseStoredArray(localStorage.getItem("mihrab_sections"));
         lsHistory = parseStoredArray(localStorage.getItem("mihrab_history"));
       } catch {}
@@ -433,7 +448,7 @@ export default function App() {
 
       let nextSections;
       let nextHistory;
-      if (dbData && (dbData.sections.length > 0 || dbData.history.length > 0)) {
+      if (!(lsNewer && lsSections && lsHistory) && dbData && (dbData.sections.length > 0 || dbData.history.length > 0)) {
         nextSections = dbData.sections;
         nextHistory = dbData.history;
       } else if (lsSections !== null) {
@@ -453,7 +468,8 @@ export default function App() {
       setHistory(nextHistory);
       setDataLoaded(true);
       // توحيد المخزنَين: ما قُرئ من أحدهما يُكتب في الآخر حتى لا يتباعدا.
-      persistAll(nextSections, nextHistory);
+      // إلّا إذا تعذّرت قراءة IndexedDB ولا نسخة لدينا: قد تكون فيها بياناتٌ، والكتابة الآن تمسحها.
+      if (dbData || lsSections !== null) persistAll(nextSections, nextHistory);
     };
     loadData();
     return () => {
@@ -471,10 +487,7 @@ export default function App() {
   );
 
   // ==========================================
-  // 4. مشغل الصوتيات — مصدران بحسب القارئ:
-  //    - EveryAyah: ملفٌّ صوتيٌّ لكل آيةٍ (يدعم الاستماع لآيةٍ مفردةٍ وتكرارها).
-  //    - mp3quran (خالد المهنا فقط): ملفّ سورةٍ كاملةٍ واحدٌ — لا تجزيءٍ لآياتٍ،
-  //      فالاستماع لآيةٍ مفردةٍ غير متاحٍ لهذا القارئ تحديدًا (راجع الملاحظة بتعريف RECITERS).
+  // 4. مشغل الصوتيات — EveryAyah: ملفٌّ صوتيٌّ لكل آيةٍ.
   // ==========================================
   const currentReciter = useMemo(
     () => RECITERS.find((r) => r.id === reciter) || RECITERS[0],
@@ -487,14 +500,9 @@ export default function App() {
     return `https://everyayah.com/data/${reciterId}/${sPad}${aPad}.mp3`;
   };
 
-  const getSurahAudioUrl = (surahNum, surahBaseUrl) => {
-    const sPad = String(surahNum).padStart(3, "0");
-    return `${surahBaseUrl}${sPad}.mp3`;
-  };
-
   // تشغيل الركعة كاملةً بلا فواصل بين الآيات: مشغّل Web Audio يجلب الآيات القادمة مسبقاً
-  // ويجدولها على ساعة الصوت (src/data/rakaPlayer.js). أمّا الآية المفردة وقارئ السورة الكاملة
-  // (خالد المهنا) فيبقيان على عنصر <audio> عاديّ لأنّه لا سلسلة فيهما.
+  // ويجدولها على ساعة الصوت (src/data/rakaPlayer.js). أمّا الآية المفردة
+  // فعلى عنصر <audio> عاديّ لأنّه لا سلسلة فيها.
   const rakaPlayerRef = useRef(null);
   const playerKindRef = useRef(null); // "web" = rakaPlayer | "html" = audioRef
   const getRakaPlayer = () => {
@@ -507,10 +515,16 @@ export default function App() {
               : prev
           ),
         onEnd: () => stopAudio(),
-        onError: () => {
-          showToast("تعذر تشغيل الصوت، تأكد من الاتصال بالشبكة", "error");
-          stopAudio();
-        }
+        // انقطاع الشبكة: يبقى المشغّل واقفاً عند الآية التي تعذّرت، وزرّ التشغيل يعيد المحاولة منها.
+        onStall: (i) => {
+          showToast("انقطع الاتصال — اضغط تشغيل للمتابعة من نفس الآية", "error");
+          setPlayingState((prev) =>
+            prev.mode === "raka" && prev.startAyah != null
+              ? { ...prev, ayah: prev.startAyah + i, isPlaying: false }
+              : prev
+          );
+        },
+        onInterrupted: () => setPlayingState((prev) => ({ ...prev, isPlaying: false }))
       });
     }
     return rakaPlayerRef.current;
@@ -523,14 +537,7 @@ export default function App() {
     }
     rakaPlayerRef.current?.stop();
     playerKindRef.current = null;
-    setPlayingState({
-      isPlaying: false,
-      raka: null,
-      surah: null,
-      ayah: null,
-      repeatOne: false,
-      mode: null
-    });
+    setPlayingState(IDLE_PLAYBACK);
   }, []);
 
   // تكرارُ الآية الحاليّة — مرجعٌ (ref) لا حالة، لأنّه يُقرأ داخل onended بعد فترةٍ طويلةٍ،
@@ -543,9 +550,26 @@ export default function App() {
     a.onerror = () => {
       const code = a.error?.code ?? "؟";
       showToast(`تعذّر تشغيل الصوت (رمز الخطأ ${code}) — تأكد من الاتصال بالإنترنت`, "error");
-      stopAudio();
+      setPlayingState(IDLE_PLAYBACK);
+    };
+    // النظام قد يوقف الصوت من خارج التطبيق (مكالمة، سمّاعة، شاشة القفل) — الأزرار تتبع الحالة الفعليّة.
+    a.onpause = () => {
+      if (playerKindRef.current === "html" && a.paused && !a.ended)
+        setPlayingState((prev) => ({ ...prev, isPlaying: false }));
+    };
+    a.onplaying = () => {
+      if (playerKindRef.current === "html") setPlayingState((prev) => (prev.mode ? { ...prev, isPlaying: true } : prev));
     };
     return a;
+  };
+
+  const playHtmlAudio = () => {
+    const a = audioRef.current;
+    a.play().catch((e) => {
+      if (e?.name === "AbortError") return; // استُبدل بتشغيلٍ أحدث أو أُوقف — ليس عطلاً
+      showToast("تعذر تشغيل الصوت، تأكد من الاتصال بالإنترنت", "error");
+      setPlayingState((prev) => ({ ...prev, isPlaying: false }));
+    });
   };
 
   const playSingleAyah = useCallback((rakaNum, surahNum, ayahNum, repeat = false) => {
@@ -564,21 +588,12 @@ export default function App() {
       return;
     }
 
-    // خالد المهنا: ملفّ سورةٍ كاملةٍ واحدٌ فقط — لا يوجد ملفٌّ لآيةٍ مفردةٍ. لا نحاول تشغيل
-    // رابطٍ غير موجودٍ بصمتٍ؛ نوضّح القيد صريحًا ونوقف هنا.
-    if (currentReciter.source === "mp3quran") {
-      showToast("الاستماع لآيةٍ مفردةٍ غير متاحٍ لهذا القارئ — استخدم «استماع الركعة كاملة»", "error");
-      return;
-    }
-
     rakaPlayerRef.current?.stop();
     playerKindRef.current = "html";
     repeatOneRef.current = repeat;
     const url = getAyahAudioUrl(surahNum, ayahNum, currentReciter.id);
     audioRef.current.src = url;
-    audioRef.current.play().catch(() => {
-      showToast("تعذر تشغيل الصوت، تأكد من الاتصال بالإنترنت عند التحميل الأول", "error");
-    });
+    playHtmlAudio();
 
     setPlayingState({
       isPlaying: true,
@@ -600,79 +615,69 @@ export default function App() {
   }, [playingState, currentReciter, stopAudio, showToast]);
 
   const togglePlayPause = useCallback(() => {
-    if (!playingState.mode) return;
-    if (playingState.mode === "raka" && playerKindRef.current === "web") {
-      const player = getRakaPlayer();
-      if (playingState.isPlaying) player.pause();
-      else player.resume();
-      setPlayingState((prev) => ({ ...prev, isPlaying: !prev.isPlaying }));
-      return;
-    }
-    if (!audioRef.current) return;
-    if (playingState.isPlaying) {
-      audioRef.current.pause();
-      setPlayingState((prev) => ({ ...prev, isPlaying: false }));
-    } else {
-      audioRef.current.play().catch(() => {});
-      setPlayingState((prev) => ({ ...prev, isPlaying: true }));
-    }
+    if (playingState.mode !== "raka") return;
+    const player = getRakaPlayer();
+    if (playingState.isPlaying) player.pause();
+    else player.resume();
+    setPlayingState((prev) => ({ ...prev, isPlaying: !prev.isPlaying }));
   }, [playingState.isPlaying, playingState.mode]);
 
-  const playFullRaka = useCallback((rakaNum, rakaObj) => {
-    if (!audioRef.current) {
-      audioRef.current = createAudio();
-    }
-    if (playingState.mode === "raka" && playingState.raka === rakaNum) {
-      // نفس الركعة: الموقوفة تُستأنف من موضعها، والجارية تُوقَف مؤقّتاً (لا إعادةٌ من البداية)
-      togglePlayPause();
-      return;
-    }
+  /**
+   * يبدأ تلاوة الركعة بقارئٍ محدّدٍ من آيةٍ محدّدة.
+   * paused: يُجهَّز دون تشغيل · repeat: يُبقي تكرار الآية (كلاهما لتبديل القارئ أثناء التلاوة).
+   */
+  const startRaka = (rakaNum, rakaObj, rec, { fromAyah = rakaObj.startAyah, paused = false, repeat = false } = {}) => {
+    if (!audioRef.current) audioRef.current = createAudio();
+    const audio = audioRef.current;
+    rakaPlayerRef.current?.stop();
+    audio.pause();
+    audio.onended = null;
 
-    // خالد المهنا: ملفّ سورةٍ كاملةٍ واحدٌ — لا تقسيمٌ لآياتٍ، فلا يمكن حصر التشغيل على
-    // نطاق الركعة المحدَّد (startAyah-endAyah) تقنيًّا؛ نُشغِّل السورة كاملةً من بدايتها
-    // مع تنبيهٍ صريحٍ بذلك بدل الزعم بتشغيل الركعة المحدَّدة فقط.
-    if (currentReciter.source === "mp3quran") {
-      rakaPlayerRef.current?.stop();
-      playerKindRef.current = "html";
-      const url = getSurahAudioUrl(rakaObj.surah, currentReciter.surahBaseUrl);
-      audioRef.current.src = url;
-      audioRef.current.play().catch(() => {
-        showToast("تعذر تشغيل الصوت، تأكد من الاتصال بالشبكة", "error");
-      });
-      showToast("هذا القارئ متاحٌ بتسجيل السورة كاملةً فقط (لا تجزيء لنطاق الركعة)");
-      setPlayingState({
-        isPlaying: true,
-        raka: rakaNum,
-        surah: rakaObj.surah,
-        ayah: rakaObj.startAyah,
-        repeatOne: false,
-        mode: "raka"
-      });
-      audioRef.current.onended = () => stopAudio();
-      return;
-    }
-
-    audioRef.current.pause();
-    audioRef.current.onended = null;
-    repeatOneRef.current = false;
     playerKindRef.current = "web";
+    repeatOneRef.current = repeat;
     const urls = [];
     for (let a = rakaObj.startAyah; a <= rakaObj.endAyah; a++) {
-      urls.push(getAyahAudioUrl(rakaObj.surah, a, currentReciter.id));
+      urls.push(getAyahAudioUrl(rakaObj.surah, a, rec.id));
     }
     setPlayingState({
-      isPlaying: true,
+      isPlaying: !paused,
       raka: rakaNum,
       surah: rakaObj.surah,
-      ayah: rakaObj.startAyah,
+      ayah: fromAyah,
       startAyah: rakaObj.startAyah,
-      repeatOne: false,
+      repeatOne: repeat,
       mode: "raka"
     });
     const player = getRakaPlayer();
-    player.setRepeat(false);
-    player.play(urls, 0);
-  }, [playingState, currentReciter, stopAudio, showToast, togglePlayPause]);
+    player.setRepeat(repeat);
+    player.play(urls, fromAyah - rakaObj.startAyah, paused);
+  };
+
+  const playFullRaka = (rakaNum, rakaObj) => {
+    // نفس الركعة: الموقوفة تُستأنف من موضعها، والجارية تُوقَف مؤقّتاً (لا إعادةٌ من البداية)
+    if (playingState.mode === "raka" && playingState.raka === rakaNum) togglePlayPause();
+    else startRaka(rakaNum, rakaObj, currentReciter);
+  };
+
+  const saveReciter = (id) => {
+    setReciter(id);
+    try {
+      localStorage.setItem("mihrab_reciter", id);
+    } catch {}
+  };
+
+  /** تبديل القارئ من المشغّل: يُكمل القارئ الجديد من نفس الآية، ويبقى الموقوف موقوفاً. */
+  const switchReciter = (id) => {
+    if (id === reciter) return;
+    saveReciter(id);
+    if (playingState.mode !== "raka" || !activeSection) return;
+    startRaka(
+      playingState.raka,
+      playingState.raka === 1 ? activeSection.raka1 : activeSection.raka2,
+      RECITERS.find((r) => r.id === id),
+      { fromAyah: playingState.ayah, paused: !playingState.isPlaying, repeat: playingState.repeatOne }
+    );
+  };
 
   // تقديم/تأخير بالآية من مشغّل «الآن يُشغَّل» — ضمن حدود الركعة الحاليّة فقط.
   const stepAyah = useCallback((direction) => {
@@ -687,14 +692,10 @@ export default function App() {
   }, [playingState, activeSection]);
 
   const toggleRepeatOne = useCallback(() => {
-    if (playerKindRef.current !== "web") {
-      showToast("تكرار الآية غير متاحٍ لهذا القارئ (تسجيل السورة كاملةً)", "error");
-      return;
-    }
     repeatOneRef.current = !repeatOneRef.current;
-    if (playerKindRef.current === "web") rakaPlayerRef.current?.setRepeat(repeatOneRef.current);
+    rakaPlayerRef.current?.setRepeat(repeatOneRef.current);
     setPlayingState((prev) => ({ ...prev, repeatOne: repeatOneRef.current }));
-  }, [showToast]);
+  }, []);
 
   // حفظ موضع التنقّل الحاليّ باستمرار — فيُستعاد نفسه عند أي تحديثٍ للصفحة (F5).
   useEffect(() => {
@@ -1158,45 +1159,8 @@ export default function App() {
     return `منذ ${toArabicDigits(diffDays)} يوماً`;
   };
 
-  // ألوان الطبقات: نهاريٌّ دافئ (كريميّ) وليليٌّ بنيٌّ غامق بلمسةٍ ذهبيّة.
-  // --glass للأشرطة الزجاجيّة، و--fill لخلفيّات العناصر الثانويّة، و--label2 للنصّ الثانويّ.
-  const themeVars = darkMode
-    ? {
-        "--bg-main": "#120B07",
-        "--bg-card": "#1E140E",
-        "--text-quran": "#F3E9DA",
-        "--accent": "#E0B070",
-        "--accent-2": "#C28F4F",
-        "--on-accent": "#1A0F07",
-        "--border": "rgba(255, 235, 210, 0.10)",
-        "--separator": "rgba(255, 235, 210, 0.12)",
-        "--label2": "rgba(243, 233, 218, 0.58)",
-        "--fill": "rgba(255, 235, 210, 0.08)",
-        "--fill-strong": "rgba(255, 235, 210, 0.15)",
-        "--thumb": "rgba(255, 235, 210, 0.18)",
-        "--glass": "rgba(30, 20, 14, 0.66)",
-        "--glass-strong": "rgba(36, 25, 17, 0.8)",
-        "--shadow-card": "0 1px 0 rgba(255,255,255,0.03) inset, 0 12px 30px -14px rgba(0,0,0,0.6)",
-        colorScheme: "dark"
-      }
-    : {
-        "--bg-main": "#F4EFE7",
-        "--bg-card": "#FDFBF7",
-        "--text-quran": "#2A1B10",
-        "--accent": "#8A5A2B",
-        "--accent-2": "#B07A44",
-        "--on-accent": "#FFFFFF",
-        "--border": "rgba(70, 40, 10, 0.12)",
-        "--separator": "rgba(70, 40, 10, 0.14)",
-        "--label2": "rgba(60, 38, 20, 0.62)",
-        "--fill": "rgba(120, 80, 40, 0.09)",
-        "--fill-strong": "rgba(120, 80, 40, 0.16)",
-        "--thumb": "#FFFFFF",
-        "--glass": "rgba(253, 250, 245, 0.72)",
-        "--glass-strong": "rgba(253, 250, 245, 0.84)",
-        "--shadow-card": "0 1px 1px rgba(70,40,10,0.04), 0 10px 28px -14px rgba(70,40,10,0.18)",
-        colorScheme: "light"
-      };
+  const focusedRakaData = focusedRaka === 1 ? activeSection?.raka1 : activeSection?.raka2;
+  const showPlayer = playingState.mode === "raka" && playingState.raka === focusedRaka;
 
   // تمرير القائمة لا ينتقل معك إلى شاشةٍ أخرى
   useEffect(() => {
@@ -1205,8 +1169,10 @@ export default function App() {
 
   const screenTitle = { home: "محراب", history: "السجل", settings: "الإعدادات" }[activeScreen] || "محراب";
 
-  // لون شريط حالة المتصفّح يتبع الوضع
-  useEffect(() => {
+  // الوضع على <html> نفسه (الألوان في src/index.css) ليشمل body وما خارج التطبيق كشريط أسفل الشاشة،
+  // ولون شريط حالة المتصفّح يتبعه.
+  useLayoutEffect(() => {
+    document.documentElement.dataset.theme = darkMode ? "dark" : "light";
     document
       .querySelector('meta[name="theme-color"]')
       ?.setAttribute("content", darkMode ? "#120B07" : "#F4EFE7");
@@ -1215,7 +1181,6 @@ export default function App() {
   return (
     <div
       dir="rtl"
-      style={themeVars}
       className={`w-full select-none transition-colors duration-200 bg-[var(--bg-main)] text-[var(--text-quran)] font-sans ${activeScreen === "review" && activeSection ? "" : "min-h-screen"}`}
     >
       {/* أنماطٌ عامّة — الخطوط نفسها في src/index.css */}
@@ -1224,8 +1189,6 @@ export default function App() {
 
         body {
           font-family: var(--ui-font);
-          background-color: var(--bg-main);
-          color: var(--text-quran);
           margin: 0;
           padding: 0;
           overflow-x: hidden;
@@ -1355,16 +1318,36 @@ export default function App() {
             </div>
           </header>
 
-          {/* مبدّل الركعتين */}
-          <div className="shrink-0 px-3 pb-1 pt-2.5">
-            <Segmented
-              ariaLabel="تبديل الركعة"
-              value={focusedRaka}
-              onChange={setFocusedRaka}
-              options={[
-                { id: 1, label: getSurahName(activeSection.raka1.surah), badge: toArabicDigits(1) },
-                { id: 2, label: getSurahName(activeSection.raka2.surah), badge: toArabicDigits(2) },
-              ]}
+          {/* الركعة الأولى يميناً · التفسير في منتصف الشاشة · الركعة الثانية يساراً. زرّا الركعتين متساويان
+              دائماً، ومكان التفسير لا يتأثّر بظهور المشغّل في اللوحة السفليّة. */}
+          <div role="group" aria-label="تبديل الركعة" className="flex h-12 shrink-0 items-stretch gap-2 px-3 pt-1.5">
+            <RakaTab
+              n={1}
+              name={getSurahName(activeSection.raka1.surah)}
+              active={focusedRaka === 1}
+              onClick={() => setFocusedRaka(1)}
+            />
+            {/* دائرةٌ بإطارٍ بلا خلفيّة كي لا تبدو خياراً ثالثاً؛ مساحة اللمس (٥٢×٤٨) أوسع من الدائرة. */}
+            <button
+              type="button"
+              onClick={() =>
+                setTafsirFor({
+                  surah: focusedRakaData.surah,
+                  ayah: (playingState.raka === focusedRaka && playingState.ayah) || focusedRakaData.startAyah,
+                })
+              }
+              aria-label="التفسير الميسر"
+              className="pressable -mt-1.5 flex w-[52px] shrink-0 items-end justify-center text-[var(--accent)]"
+            >
+              <span className="flex h-[42px] w-[42px] items-center justify-center rounded-full border-[1.5px] border-[var(--accent)]">
+                <BookOpen className="h-5 w-5" strokeWidth={1.8} />
+              </span>
+            </button>
+            <RakaTab
+              n={2}
+              name={getSurahName(activeSection.raka2.surah)}
+              active={focusedRaka === 2}
+              onClick={() => setFocusedRaka(2)}
             />
           </div>
 
@@ -1397,71 +1380,30 @@ export default function App() {
           </main>
 
           {/* لوحةٌ زجاجيّةٌ سفليّة: الملاحظة، المشغّل، وأزرار الإجراء */}
-          <footer className="shrink-0 px-2 pb-[max(10px,env(safe-area-inset-bottom))] pt-1">
-            <div className="glass-strong flex flex-col gap-2 rounded-[26px] p-2.5 shadow-[0_14px_40px_-14px_rgba(40,20,5,0.35)]">
+          <footer className="shrink-0 px-2 pb-[max(10px,env(safe-area-inset-bottom))]">
+            <div className="glass-strong rounded-[24px] px-2.5 py-[7px] shadow-[0_14px_40px_-14px_rgba(40,20,5,0.35)]">
 
-              {playingState.mode === "raka" && playingState.raka === focusedRaka ? (
-                <div className="flex items-stretch gap-2">
-                  <NowPlayingBar
-              inline
-            visible={playingState.mode === "raka" && playingState.raka === focusedRaka}
-            title={`${getSurahName(playingState.surah)} · آية ${toArabicDigits(playingState.ayah || 1)}`}
-            reciterName={currentReciter.name}
-            reciters={RECITERS}
-            currentReciterId={reciter}
-            onPickReciter={(id) => {
-              setReciter(id);
-              try {
-                localStorage.setItem("mihrab_reciter", id);
-              } catch {}
-            }}
-            isPlaying={playingState.isPlaying}
-            onTogglePlay={togglePlayPause}
-            onPrev={() => stepAyah(-1)}
-            onNext={() => stepAyah(1)}
-            canPrev={
-              playingState.mode === "raka" &&
-              playerKindRef.current === "web" &&
-              activeSection &&
-              playingState.ayah >
-                (playingState.raka === 1 ? activeSection.raka1 : activeSection.raka2)?.startAyah
-            }
-            canNext={
-              playingState.mode === "raka" &&
-              playerKindRef.current === "web" &&
-              activeSection &&
-              playingState.ayah <
-                (playingState.raka === 1 ? activeSection.raka1 : activeSection.raka2)?.endAyah
-            }
-            repeatOne={playingState.repeatOne}
-            onToggleRepeat={toggleRepeatOne}
-            onClose={stopAudio}
-          />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const r = focusedRaka === 1 ? activeSection.raka1 : activeSection.raka2;
-                      const playing = playingState.mode && playingState.raka === focusedRaka ? playingState.ayah : null;
-                      setTafsirFor({ surah: r.surah, ayah: playing || r.startAyah });
-                    }}
-                    aria-label="التفسير الميسر"
-                    className="pressable flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-2xl bg-[var(--fill)] text-[var(--accent)]"
-                  >
-                    <BookOpen className="h-5 w-5" strokeWidth={1.8} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleToggleTodayPick(activeSection)}
-                    aria-label="اعتماد مقطع اليوم"
-                    className={`pressable flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-2xl ${
-                      activeSection.todayPickDate === getTodayISO()
-                        ? "bg-emerald-600 text-white"
-                        : "bg-[var(--accent)] text-[var(--on-accent)]"
-                    }`}
-                  >
-                    <CheckCircle2 className="h-6 w-6" strokeWidth={1.9} />
-                  </button>
-                </div>
+              {/* صفٌّ واحدٌ بارتفاعٍ ثابت (٥٢px): المشغّل أثناء تلاوة الركعة، وإلّا أزرار الإجراء —
+                  فلا يتغيّر حجم صفحة المصحف بين التشغيل والإيقاف. */}
+              {showPlayer ? (
+                <NowPlayingBar
+                  inline
+                  visible
+                  title={`${getSurahName(playingState.surah)} · آية ${toArabicDigits(playingState.ayah)}`}
+                  reciterName={currentReciter.name}
+                  reciters={RECITERS}
+                  currentReciterId={reciter}
+                  onPickReciter={switchReciter}
+                  isPlaying={playingState.isPlaying}
+                  onTogglePlay={togglePlayPause}
+                  onPrev={() => stepAyah(-1)}
+                  onNext={() => stepAyah(1)}
+                  canPrev={playingState.ayah > focusedRakaData.startAyah}
+                  canNext={playingState.ayah < focusedRakaData.endAyah}
+                  repeatOne={playingState.repeatOne}
+                  onToggleRepeat={toggleRepeatOne}
+                  onClose={stopAudio}
+                />
               ) : (
               <div className="flex items-stretch gap-2">
                 <button
@@ -1475,27 +1417,15 @@ export default function App() {
                 >
                   <CheckCircle2 className="h-5 w-5 shrink-0" strokeWidth={1.9} />
                   <span className="flex min-w-0 flex-col items-start leading-tight">
-                    <span className="max-w-full truncate">
-                      {activeSection.todayPickDate === getTodayISO() ? "تمّ اعتماد مقطع اليوم" : "اعتماد مقطع اليوم"}
+                    <span className="whitespace-nowrap">
+                      {activeSection.todayPickDate === getTodayISO() ? "تم الاعتماد" : "اعتماد"}
                     </span>
-                    <span className="text-[11px] font-semibold opacity-75">
+                    <span className="whitespace-nowrap text-[11px] font-semibold opacity-75">
                       صلاة {getPrayerLabel(activeSection.prayer)}
                     </span>
                   </span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    const r = focusedRaka === 1 ? activeSection.raka1 : activeSection.raka2;
-                    const playing = playingState.mode && playingState.raka === focusedRaka ? playingState.ayah : null;
-                    setTafsirFor({ surah: r.surah, ayah: playing || r.startAyah });
-                  }}
-                  aria-label="التفسير الميسر"
-                  className="pressable flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-2xl bg-[var(--fill)] text-[var(--accent)]"
-                  >
-                  <BookOpen className="h-5 w-5" strokeWidth={1.8} />
-                  </button>
                 {audioEnabled && (
                 <>
                 <div className="relative flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-2xl bg-[var(--fill)] text-[var(--accent)]">
@@ -1504,10 +1434,7 @@ export default function App() {
                   aria-label="اختيار القارئ"
                   value={reciter}
                   onChange={(e) => {
-                    setReciter(e.target.value);
-                    try {
-                      localStorage.setItem("mihrab_reciter", e.target.value);
-                    } catch {}
+                    saveReciter(e.target.value);
                     stopAudio();
                   }}
                   className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
@@ -1523,8 +1450,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => {
-                    const currentRakaData = focusedRaka === 1 ? activeSection.raka1 : activeSection.raka2;
-                    playFullRaka(focusedRaka, currentRakaData);
+                    playFullRaka(focusedRaka, focusedRakaData);
                   }}
                   aria-label="استماع"
                   className={`pressable flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-2xl ${
@@ -1981,10 +1907,7 @@ export default function App() {
                       title={r.name}
                       selected={reciter === r.id}
                       onClick={() => {
-                        setReciter(r.id);
-                        try {
-                          localStorage.setItem("mihrab_reciter", r.id);
-                        } catch {}
+                        saveReciter(r.id);
                         showToast(`تم اختيار القارئ: ${r.name}`);
                       }}
                     />
@@ -2189,7 +2112,7 @@ export default function App() {
       )}
 
       {/* قارئ المصحف الكامل — طبقةٌ كاملة (fixed inset-0 z-50) فوق أي شاشة */}
-      {showMushaf && <MushafPage onClose={() => setShowMushaf(false)} audioEnabled={audioEnabled} />}
+      {showMushaf && <MushafPage onClose={() => setShowMushaf(false)} audioEnabled={audioEnabled} onReciterChange={setReciter} />}
     </div>
   );
 }
@@ -2241,6 +2164,29 @@ function RakaRow({ n, raka }) {
         {toArabicDigits(raka.startAyah)}–{toArabicDigits(raka.endAyah)}
       </span>
     </div>
+  );
+}
+
+/** زرّ ركعةٍ في شاشة المراجعة — المختارة ممتلئةٌ بلون التطبيق، والأخرى بخلفيّةٍ خافتة. */
+function RakaTab({ n, name, active, onClick }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={`pressable flex min-w-0 flex-1 basis-0 items-center justify-center gap-1.5 rounded-[14px] px-1.5 text-[13.5px] ${
+        active ? "bg-[var(--accent)] font-bold text-[var(--on-accent)]" : "label2 bg-[var(--fill)] font-semibold"
+      }`}
+    >
+      <span className="truncate">{name}</span>
+      <span
+        className={`shrink-0 rounded-full px-1.5 text-[11px] font-bold ${
+          active ? "bg-[var(--on-accent)] text-[var(--accent)]" : "bg-[var(--fill)]"
+        }`}
+      >
+        {toArabicDigits(n)}
+      </span>
+    </button>
   );
 }
 
