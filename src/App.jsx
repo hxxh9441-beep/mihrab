@@ -1537,13 +1537,27 @@ export default function App() {
               ========================================== */}
           <header className="glass-bar sticky top-0 z-30 pt-[env(safe-area-inset-top)]">
             <div className="mx-auto flex h-[52px] max-w-2xl items-center justify-between px-4">
-              <span
-                aria-hidden={!scrolled}
-                className={`text-[17px] font-bold transition-opacity duration-200 ${
-                  scrolled ? "opacity-100" : "opacity-0"
-                }`}
-              >
-                {screenTitle}
+              {/* السجل والإعدادات: اسم التطبيق أعلى الصفحة، ثمّ اسم الصفحة عند النزول. يخرج أحدهما
+                  قبل دخول الآخر (delay) فلا يظهران معاً. والرئيسيّة عنوانها «محراب» أصلاً. */}
+              <span className="relative text-[17px] font-bold">
+                <span
+                  aria-hidden={!scrolled}
+                  className={`block whitespace-nowrap transition-opacity duration-200 ${
+                    scrolled ? `opacity-100 ${activeScreen === "home" ? "" : "delay-200"}` : "opacity-0"
+                  }`}
+                >
+                  {screenTitle}
+                </span>
+                {activeScreen !== "home" && (
+                  <span
+                    aria-hidden={scrolled}
+                    className={`absolute start-0 top-0 whitespace-nowrap text-[var(--accent)] transition-opacity duration-200 ${
+                      scrolled ? "opacity-0" : "opacity-100 delay-200"
+                    }`}
+                  >
+                    محراب
+                  </span>
+                )}
               </span>
               <div className="flex items-center gap-2">
                 {activeScreen === "home" && (
