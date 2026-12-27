@@ -1327,7 +1327,7 @@ export default function App() {
               active={focusedRaka === 1}
               onClick={() => setFocusedRaka(1)}
             />
-            {/* دائرةٌ بإطارٍ بلا خلفيّة كي لا تبدو خياراً ثالثاً؛ مساحة اللمس (٥٢×٤٨) أوسع من الدائرة. */}
+            {/* شكل زرّي المايك والتشغيل في اللوحة السفليّة، وارتفاع زرّي الركعتين. after: يمدّ اللمس إلى الفراغ فوقه. */}
             <button
               type="button"
               onClick={() =>
@@ -1337,11 +1337,9 @@ export default function App() {
                 })
               }
               aria-label="التفسير الميسر"
-              className="pressable -mt-1.5 flex w-[52px] shrink-0 items-end justify-center text-[var(--accent)]"
+              className="pressable relative flex w-[52px] shrink-0 items-center justify-center rounded-[14px] bg-[var(--fill)] text-[var(--accent)] after:absolute after:inset-x-0 after:-top-1.5 after:bottom-0"
             >
-              <span className="flex h-[42px] w-[42px] items-center justify-center rounded-full border-[1.5px] border-[var(--accent)]">
-                <BookOpen className="h-5 w-5" strokeWidth={1.8} />
-              </span>
+              <BookOpen className="h-5 w-5" strokeWidth={1.8} />
             </button>
             <RakaTab
               n={2}
