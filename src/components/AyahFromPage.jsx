@@ -1,7 +1,7 @@
 // src/components/AyahFromPage.jsx
 // آيةٌ واحدةٌ مقتطعةٌ من صفحتها المطبوعة (SVG) بأسطرها ومواضع كلماتها — لا خطّ ولا ترميز.
-import React, { useLayoutEffect, useRef, useState } from 'react';
-import { loadAyahParts } from '../data/mushafSvg';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { excerptParts, loadAyahParts } from '../data/mushafSvg';
 
 // عرض عمود النصّ في صفحات المصحف (بوحدات SVG): مقياسٌ واحدٌ لكلّ الآيات، فلا تتضخّم القصيرة.
 const COLUMN_WIDTH = 246;
@@ -9,7 +9,7 @@ const PAD = 1.5;
 // شبكةٌ معلَّقة: بعد هذه المهلة يظهر النصّ البديل، وتحلّ الصفحة محلّه إن وصلت لاحقاً.
 const SLOW_MS = 4000;
 
-function PagePart({ part, single }) {
+function PagePart({ part, single, align }) {
   const ref = useRef(null);
   useLayoutEffect(() => {
     const svg = ref.current;
@@ -17,7 +17,7 @@ function PagePart({ part, single }) {
     let x0 = b.x;
     let x1 = b.x + b.width;
     // أكثر من سطر: عرض العمود كاملاً حتى تبقى أوائل الأسطر وأواخرها في مواضعها المطبوعة.
-    if (part.column && !(single && part.lineCount === 1)) {
+    if (part.column && !(single && part.lines.length === 1)) {
       x0 = Math.min(x0, part.column[0]);
       x1 = Math.max(x1, part.column[1]);
     }
@@ -30,18 +30,31 @@ function PagePart({ part, single }) {
       ref={ref}
       aria-hidden="true"
       fill="currentColor"
-      style={{ display: 'block', height: 'auto', marginInline: 'auto' }}
+      style={{ display: 'block', height: 'auto', marginInline: align === 'start' ? '0 auto' : 'auto' }}
       // eslint-disable-next-line react/no-danger
-      dangerouslySetInnerHTML={{ __html: part.html }}
+      dangerouslySetInnerHTML={{ __html: part.lines.join('') }}
     />
   );
 }
 
 /**
- * @param {{surah:number, ayah:number, page:number, label?:string, className?:string, fallback:React.ReactNode}} props
- *   fallback: يُعرض إن تعذّر تحميل الصفحة. (استعمل key لكلّ آيةٍ حتى تُعاد الحالة.)
+ * onShown: يُستدعى بالأجزاء المعروضة فعلاً (لا مع البديل النصّيّ).
+ * @param {{surah:number, ayah:number, page:number, label?:string, className?:string, align?:'center'|'start', excerpt?:{word:number,count:number}, loading?:React.ReactNode, fallback:React.ReactNode}} props
+ *   excerpt: {word, count} لعرض سطرين حول كلمةٍ بدل الآية كاملة (انظر excerptParts).
+ *   loading: ما يُعرض أثناء التحميل. fallback: يُعرض إن تعذّر تحميل الصفحة. (استعمل key لكلّ آيةٍ حتى تُعاد الحالة.)
  */
-export default function AyahFromPage({ surah, ayah, page, label, className, fallback }) {
+export default function AyahFromPage({
+  surah,
+  ayah,
+  page,
+  label,
+  className,
+  align = 'center',
+  excerpt,
+  loading = <p className="label2 animate-pulse">جارٍ تحميل الآية…</p>,
+  fallback,
+  onShown,
+}) {
   const [parts, setParts] = useState(null);
   const [useFallback, setUseFallback] = useState(false);
 
@@ -58,19 +71,64 @@ export default function AyahFromPage({ surah, ayah, page, label, className, fall
     };
   }, [surah, ayah, page]);
 
-  if (parts) {
+  const word = excerpt?.word;
+  const count = excerpt?.count;
+  const shown = useMemo(
+    () => (parts && word != null ? excerptParts(parts, { word, count }) : parts),
+    [parts, word, count],
+  );
+
+  useLayoutEffect(() => {
+    if (shown) onShown?.(shown);
+  }, [shown, onShown]);
+
+  if (shown) {
     return (
-      <div className={className} role="img" aria-label={label}>
-        {parts.map((part, i) => (
-          <PagePart key={i} part={part} single={parts.length === 1} />
+      <div
+        className={className}
+        // سطرٌ واحدٌ في مكانٍ محجوزٍ لسطرين (AyahExcerpt): يتوسّطه.
+        style={excerpt && shown[0].lines.length === 1 ? { marginBlock: 'auto' } : undefined}
+        role="img"
+        aria-label={label}
+      >
+        {shown.map((part, i) => (
+          <PagePart key={i} part={part} single={shown.length === 1} align={align} />
         ))}
       </div>
     );
   }
   if (useFallback) return fallback ? <div className={className}>{fallback}</div> : null;
+  return <div className={className}>{loading}</div>;
+}
+
+// ارتفاع أعلى سطرين متتاليين من آيةٍ في المصحف كلّه (بوحدات SVG)، مع الهامش.
+const EXCERPT_HEIGHT = 66;
+// مهلةٌ قصيرة قبل التحميل، فلا تُجلب صفحاتُ نتائجٍ عابرةٍ أثناء الكتابة أو التمرير السريع.
+const SETTLE_MS = 150;
+
+/**
+ * سطران من آيةٍ في قائمة: مكانٌ محجوزٌ ثابت الارتفاع، ولا تُحمَّل الصفحة إلّا عند ظهوره على الشاشة.
+ */
+export function AyahExcerpt(props) {
+  const ref = useRef(null);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    if (visible) return undefined;
+    let timer = null;
+    const io = new IntersectionObserver(([e]) => {
+      clearTimeout(timer);
+      if (e.isIntersecting) timer = setTimeout(() => setVisible(true), SETTLE_MS);
+    });
+    io.observe(ref.current);
+    return () => {
+      clearTimeout(timer);
+      io.disconnect();
+    };
+  }, [visible]);
   return (
-    <div className={className}>
-      <p className="label2 animate-pulse">جارٍ تحميل الآية…</p>
+    // ٤rem: ارتفاع سطرَي النصّ البديل، فلا تقفز القائمة إن حلّ محلّ الرسم.
+    <div ref={ref} className="flex w-full flex-col" style={{ aspectRatio: `${COLUMN_WIDTH} / ${EXCERPT_HEIGHT}`, minHeight: '4rem' }}>
+      {visible && <AyahFromPage align="start" loading={null} {...props} />}
     </div>
   );
 }

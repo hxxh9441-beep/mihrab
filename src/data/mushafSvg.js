@@ -33,7 +33,15 @@ export function cachedPageSvg(pageNum) {
   return svgCache.get(pad3(pageNum)) ?? null;
 }
 
-/** كلمات آيةٍ من نصّ صفحةٍ واحدة: {html, lineCount, column, complete} أو null إن لم تكن فيها. */
+const HAS_LETTER = /[\u0621-\u063A\u0641-\u064A\u0671]/;
+
+/** كلمات النصّ وحدها: دون علامات الوقف والحزب والسجدة المفصولة بمسافة. */
+export const letterWords = (text) => text.split(/\s+/).filter((w) => HAS_LETTER.test(w));
+
+/**
+ * كلمات آيةٍ من نصّ صفحةٍ واحدة: {lines, wordLines, column, complete} أو null إن لم تكن فيها.
+ * lines: رسمُ كلّ سطرٍ مطبوع. wordLines: رقم سطر كلّ كلمة (بترتيب letterWords نفسه).
+ */
 function ayahPartOfPage(svgText, surah, ayah) {
   const doc = new DOMParser().parseFromString(svgText, 'image/svg+xml');
   const all = [...doc.querySelectorAll(ayahSelector(surah, ayah))];
@@ -41,14 +49,26 @@ function ayahPartOfPage(svgText, surah, ayah) {
   const words = all.filter((el) => !['aya-mark', 'juz-star'].includes(el.getAttribute('data-type')));
   if (!words.length) return null;
   const rect = (doc.getElementById('md-page-inner')?.getAttribute('data-rect') ?? '').split(',').map(Number);
+  const lines = [];
+  const wordLines = [];
+  let lineNo = null;
   words.forEach((el) => {
     // المعرّفات مكرّرةٌ مع الصفحة المعروضة خلف النافذة.
     el.removeAttribute('id');
     el.querySelectorAll('[id]').forEach((c) => c.removeAttribute('id'));
+    if (el.getAttribute('data-line-number') !== lineNo) {
+      lineNo = el.getAttribute('data-line-number');
+      lines.push('');
+    }
+    lines[lines.length - 1] += el.outerHTML;
+    // علامة الوقف عنصرٌ مستقلّ، وواو العطف مفصولةٌ عن كلمتها: لا تُعدّان كلمتين.
+    if (HAS_LETTER.test(el.getAttribute('data-hafs') ?? '') && !el.hasAttribute('data-waw-alatf')) {
+      wordLines.push(lines.length - 1);
+    }
   });
   return {
-    html: words.map((el) => el.outerHTML).join(''),
-    lineCount: new Set(words.map((el) => el.getAttribute('data-line-number'))).size,
+    lines,
+    wordLines,
     column: rect.length === 4 && rect.every(Number.isFinite) ? [rect[0], rect[2]] : null,
     complete: all.some((el) => el.getAttribute('data-type') === 'aya-mark'),
   };
@@ -66,6 +86,36 @@ export async function loadAyahParts(surah, ayah, startPage) {
     parts.push(part);
     if (part.complete) return parts;
   }
+}
+
+/**
+ * مقتطفٌ من سطرين: سطر الكلمة رقم word والذي يليه من الآية،
+ * أو الذي قبله إن كانت في آخر سطر. إن خالف عددُ كلمات النصّ (count)
+ * عددَ كلمات الصفحة فموضع الكلمة غير مؤكّد ⇒ أوّل سطرين بلا تخمين.
+ * cutStart/cutEnd: بقي من الآية شيءٌ قبل المقتطف/بعده.
+ */
+export function excerptParts(parts, { word, count }) {
+  let part = parts[0];
+  let from = 0;
+  if (parts.reduce((n, p) => n + p.wordLines.length, 0) === count) {
+    let w = word;
+    for (const p of parts) {
+      if (w < p.wordLines.length) {
+        part = p;
+        from = Math.max(0, Math.min(p.wordLines[w], p.lines.length - 2));
+        break;
+      }
+      w -= p.wordLines.length;
+    }
+  }
+  return [
+    {
+      ...part,
+      lines: part.lines.slice(from, from + 2),
+      cutStart: part !== parts[0] || from > 0,
+      cutEnd: part !== parts[parts.length - 1] || from + 2 < part.lines.length,
+    },
+  ];
 }
 
 // هامش صندوق المحتوى — عموديّ آمن، وأفقيّ موجبٌ يضبط مقياس «المصحف الكامل» (~١٥٠٪).

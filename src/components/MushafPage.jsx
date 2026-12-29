@@ -18,7 +18,8 @@ import {
   toArabicDigits,
 } from '../data/mushafData';
 import TafsirSheet from './TafsirSheet';
-import { cachedPageSvg, fetchPageSvg, cropSvgViewBox, ayahSelector, findWordAtPoint, paintAyahBand, clearAyahBand } from '../data/mushafSvg';
+import { AyahExcerpt } from './AyahFromPage';
+import { cachedPageSvg, fetchPageSvg, cropSvgViewBox, ayahSelector, findWordAtPoint, paintAyahBand, clearAyahBand, letterWords } from '../data/mushafSvg';
 import { RECITERS, DEFAULT_RECITER_ID, resolveReciterId } from '../data/reciters';
 import NowPlayingBar from './NowPlayingBar';
 import AYAH_PAGE_INDEX from '../data/ayah-page-index.json';
@@ -74,8 +75,37 @@ export const massOf = (t) => {
   return base + marks * 0.4;
 };
 
-/** نصٌّ مجرّد من التشكيل للبحث. */
-const bare = (t) => t.replace(MARKS, '').replace(/[\u0623\u0625\u0622\u0671]/g, 'ا').replace(/ى/g, 'ي');
+/** نصٌّ مجرّد من التشكيل وعلامات الوقف. */
+const stripMarks = (t) => t.replace(MARKS, '').replace(/[\u0623\u0625\u0622\u0671]/g, 'ا').replace(/ى/g, 'ي');
+/** نصّ المقارنة في البحث: علامة الوقف المحذوفة تترك مسافتين، فنوحّد المسافات. */
+const bare = (t) => stripMarks(t).replace(/\s+/g, ' ').trim();
+
+const MAX_HITS = 24;
+
+/**
+ * الآيات التي تحوي العبارة q (بعد bare)، بترتيب المصحف. ما لا يتطابق إلّا عبر علامة وقفٍ له حدٌّ
+ * مستقلّ، حتى لا يُخرج من القائمة نتيجةً متّصلةً بلا وقف.
+ */
+export function searchAyahs(pages, q) {
+  const out = [];
+  let direct = 0;
+  let acrossWaqf = 0;
+  for (const pg of pages) {
+    for (const ay of pg.a) {
+      const t = bare(ay.t ?? '');
+      const at = t.indexOf(q);
+      if (at < 0) continue;
+      const isDirect = stripMarks(ay.t).includes(q);
+      if (!isDirect && acrossWaqf >= MAX_HITS) continue;
+      // رقم الكلمة التي يبدأ عندها التطابق: ما قبلها من كلماتٍ تامّة.
+      const word = letterWords(t.slice(0, t.lastIndexOf(' ', at) + 1)).length;
+      out.push({ surah: ay.s, ayah: ay.n, page: pg.p, text: ay.t, excerpt: { word, count: letterWords(ay.t).length } });
+      if (!isDirect) acrossWaqf += 1;
+      else if ((direct += 1) >= MAX_HITS) return out;
+    }
+  }
+  return out;
+}
 
 /** اسم السورة للعرض: «سُورَةُ ٱلْفَاتِحَةِ» ⇒ «الفاتحة». */
 const displayName = (raw) =>
@@ -684,6 +714,34 @@ function MushafSvgPage({ pageNum, onFailed, nowPlayingKey, onPlay, onPlaySurah, 
   );
 }
 
+/** نتيجة بحثٍ في الآيات. «…» في سطر المعلومات (خارج النصّ القرآنيّ) إن كان المعروض بعض الآية. */
+function AyahHit({ hit: h, onOpen }) {
+  const [shown, setShown] = useState(null);
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="mb-1 flex w-full flex-col gap-0.5 rounded-xl px-2.5 py-2 text-right transition hover:bg-[var(--bg-card)]"
+    >
+      <span className="text-[11px] font-extrabold text-[var(--accent)]">
+        {shown?.[0].cutStart && '… '}
+        سورة {displayName(surahNameByNumber(h.surah))} · الآية {toArabicDigits(h.ayah)} · صفحة{' '}
+        {toArabicDigits(h.page)}
+        {shown?.[0].cutEnd && ' …'}
+      </span>
+      <AyahExcerpt
+        surah={h.surah}
+        ayah={h.ayah}
+        page={h.page}
+        label={h.text}
+        excerpt={h.excerpt}
+        onShown={setShown}
+        fallback={<span className="mushaf-hit quran-fixed-text line-clamp-2">{h.text}</span>}
+      />
+    </button>
+  );
+}
+
 // ============================================================================
 // القارئ
 // ============================================================================
@@ -1068,16 +1126,7 @@ export default function MushafPage({ onClose, audioEnabled = true, onReciterChan
 
   const ayahHits = useMemo(() => {
     if (!data || q.length < 3) return [];
-    const out = [];
-    for (const pg of data.pages) {
-      for (const ay of pg.a) {
-        if (ay.t && bare(ay.t).includes(q)) {
-          out.push({ surah: ay.s, ayah: ay.n, page: pg.p, text: ay.t });
-          if (out.length >= 24) return out;
-        }
-      }
-    }
-    return out;
+    return searchAyahs(data.pages, q);
   }, [data, q]);
 
   const jumpTo = useCallback((p) => {
@@ -1499,18 +1548,7 @@ export default function MushafPage({ onClose, audioEnabled = true, onReciterChan
                     <>
                       <p className="mt-2 px-2 text-[11px] font-extrabold opacity-60">نتائج في الآيات</p>
                       {ayahHits.map((h) => (
-                        <button
-                          type="button"
-                          key={`${h.surah}:${h.ayah}`}
-                          onClick={() => jumpTo(h.page)}
-                          className="mb-1 flex w-full flex-col gap-0.5 rounded-xl px-2.5 py-2 text-right transition hover:bg-[var(--bg-card)]"
-                        >
-                          <span className="text-[11px] font-extrabold text-[var(--accent)]">
-                            سورة {displayName(surahNameByNumber(h.surah))} · الآية {toArabicDigits(h.ayah)} · صفحة{' '}
-                            {toArabicDigits(h.page)}
-                          </span>
-                          <span className="mushaf-hit quran-fixed-text line-clamp-2">{h.text}</span>
-                        </button>
+                        <AyahHit key={`${h.surah}:${h.ayah}`} hit={h} onOpen={() => jumpTo(h.page)} />
                       ))}
                     </>
                   )}
