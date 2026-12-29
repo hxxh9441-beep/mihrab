@@ -1,10 +1,12 @@
 // src/components/TafsirSheet.jsx
-// ورقة «التفسير الميسر»: الآية بالرسم العثمانيّ، تفسيرها، تنقّلٌ بين آيات السورة،
+// ورقة «التفسير الميسر»: الآية من صفحة المصحف المطبوعة، تفسيرها، تنقّلٌ بين آيات السورة،
 // ومقدّمة السورة عند الطلب.
 import React, { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, Info } from 'lucide-react';
+import AyahFromPage from './AyahFromPage';
 import Sheet from './Sheet';
 import { loadTafsir } from '../data/tafsir';
+import AYAH_PAGE_INDEX from '../data/ayah-page-index.json';
 import { loadMushaf, mushafData, pageOfAyah, surahNameByNumber, toArabicDigits } from '../data/mushafData';
 
 /** نصّ الآية العثمانيّ من بيانات المصحف المحمَّلة (أو null). */
@@ -45,6 +47,22 @@ export default function TafsirSheet({ surah, ayah: startAyah, onClose }) {
   const total = state.data?.a.length ?? 0;
   const text = state.data?.a[ayah - 1];
   const verse = ayahText(s, ayah);
+  const versePage = AYAH_PAGE_INDEX[s]?.[ayah - 1] ?? null;
+  // البديل إن تعذّر تحميل صفحة المصحف.
+  const verseText = verse && (
+    <p
+      dir="rtl"
+      style={{
+        // Amiri Quran أوّلاً: ترميز التنوين في بيانات المصحف لا يدعمه خطّ KFGQPC (يظهر دائرةً سوداء).
+        fontFamily: "'Amiri Quran', 'KFGQPC Uthmanic Script HAFS', serif",
+        fontSize: '1.45rem',
+        lineHeight: 2.2,
+      }}
+    >
+      {verse}
+    </p>
+  );
+  const verseCard = 'card mb-4 px-2 py-4 text-center';
   const navBtn =
     'icon-btn disabled:opacity-30';
 
@@ -79,20 +97,18 @@ export default function TafsirSheet({ surah, ayah: startAyah, onClose }) {
           </button>
         </div>
 
-        {verse && (
-          <div className="card mb-4 px-4 py-4 text-center">
-            <p
-              dir="rtl"
-              style={{
-                // Amiri Quran أوّلاً: ترميز التنوين في بيانات المصحف لا يدعمه خطّ KFGQPC (يظهر دائرةً سوداء).
-                fontFamily: "'Amiri Quran', 'KFGQPC Uthmanic Script HAFS', serif",
-                fontSize: '1.45rem',
-                lineHeight: 2.2,
-              }}
-            >
-              {verse}
-            </p>
-          </div>
+        {versePage ? (
+          <AyahFromPage
+            key={`${s}:${ayah}`}
+            surah={s}
+            ayah={ayah}
+            page={versePage}
+            label={verse ?? undefined}
+            className={verseCard}
+            fallback={verseText}
+          />
+        ) : (
+          verseText && <div className={verseCard}>{verseText}</div>
         )}
 
         {state.status === 'loading' && <p className="label2 animate-pulse py-6 text-center">جارٍ تحميل التفسير…</p>}

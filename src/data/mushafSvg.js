@@ -33,6 +33,41 @@ export function cachedPageSvg(pageNum) {
   return svgCache.get(pad3(pageNum)) ?? null;
 }
 
+/** كلمات آيةٍ من نصّ صفحةٍ واحدة: {html, lineCount, column, complete} أو null إن لم تكن فيها. */
+function ayahPartOfPage(svgText, surah, ayah) {
+  const doc = new DOMParser().parseFromString(svgText, 'image/svg+xml');
+  const all = [...doc.querySelectorAll(ayahSelector(surah, ayah))];
+  // كلمات الآية وعلامة السجدة؛ دون دائرة رقم الآية وعلامة الحزب.
+  const words = all.filter((el) => !['aya-mark', 'juz-star'].includes(el.getAttribute('data-type')));
+  if (!words.length) return null;
+  const rect = (doc.getElementById('md-page-inner')?.getAttribute('data-rect') ?? '').split(',').map(Number);
+  words.forEach((el) => {
+    // المعرّفات مكرّرةٌ مع الصفحة المعروضة خلف النافذة.
+    el.removeAttribute('id');
+    el.querySelectorAll('[id]').forEach((c) => c.removeAttribute('id'));
+  });
+  return {
+    html: words.map((el) => el.outerHTML).join(''),
+    lineCount: new Set(words.map((el) => el.getAttribute('data-line-number'))).size,
+    column: rect.length === 4 && rect.every(Number.isFinite) ? [rect[0], rect[2]] : null,
+    complete: all.some((el) => el.getAttribute('data-type') === 'aya-mark'),
+  };
+}
+
+/**
+ * أجزاء آيةٍ من صفحاتها المطبوعة، جزءٌ لكلّ صفحة. دائرة رقم الآية تختمها، فإن غابت عن
+ * الصفحة فالآية ممتدّةٌ إلى التالية. يُرفض الوعد إن تعذّر أيّ جزءٍ — لا تُعرض آيةٌ ناقصة.
+ */
+export async function loadAyahParts(surah, ayah, startPage) {
+  const parts = [];
+  for (let page = startPage; ; page += 1) {
+    const part = ayahPartOfPage(await fetchPageSvg(page), surah, ayah);
+    if (!part) throw new Error(`الآية ${surah}:${ayah} غير مكتملةٍ في الصفحة ${page}`);
+    parts.push(part);
+    if (part.complete) return parts;
+  }
+}
+
 // هامش صندوق المحتوى — عموديّ آمن، وأفقيّ موجبٌ يضبط مقياس «المصحف الكامل» (~١٥٠٪).
 // انظر التعليق المطوّل في MushafPage.jsx قبل تغييره.
 const BBOX_MARGIN_Y = 4;
